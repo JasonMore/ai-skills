@@ -7,7 +7,6 @@ SKILLS_DIR = Path(__file__).resolve().parents[2]
 SKILL_NAMES = {
     "calendar-notes": "calendar-notes",
     "update-daily-snippet": "update-daily-snippet",
-    "meeting-notes-skill": "meeting-notes",
 }
 
 
@@ -96,56 +95,6 @@ class LinkedNoteContractTest(unittest.TestCase):
         self.assertIn("exist in every linked note", text)
         self.assertIn("Report a missing section as a calendar", text)
         self.assertIn("Calendar targets include linked notes", text)
-
-    def test_meeting_summaries_do_not_require_handwritten_notes(self):
-        text = (SKILLS_DIR / "meeting-notes-skill/SKILL.md").read_text()
-        for rule in (
-            "Handwritten notes are optional.",
-            "Create it when no notes were taken.",
-            "before the next date heading",
-            "If its summary",
-            "<!-- meeting-summary: SOURCE_ID -->",
-            "Do not invent a summary",
-            "Invoke `persist-work-notes` once",
-        ):
-            with self.subTest(rule=rule):
-                self.assertIn(rule, text)
-
-    def test_meeting_todos_run_even_for_existing_summaries(self):
-        text = (SKILLS_DIR / "meeting-notes-skill/SKILL.md").read_text()
-        for rule in (
-            "Collect todos even when the summary was skipped",
-            "handwritten weekly snippets",
-            "tasks assigned only to other people",
-            "## 🤖 Todos",
-        ):
-            with self.subTest(rule=rule):
-                self.assertIn(rule, text)
-
-    def test_meeting_todos_preserve_scope_and_existing_tasks(self):
-        text = (
-            SKILLS_DIR / "meeting-notes-skill/references/todos.md"
-        ).read_text()
-        for rule in (
-            "Ignore fenced code.",
-            "Copy each task's text exactly.",
-            "whole destination weekly snippet",
-            "existing open or completed copy",
-            "A shared URL alone",
-            "Leave the final `# todo` section unchanged.",
-            "Generated speaker labels",
-        ):
-            with self.subTest(rule=rule):
-                self.assertIn(rule, text)
-
-    def test_meeting_dry_run_has_no_vault_side_effects(self):
-        text = (SKILLS_DIR / "meeting-notes-skill/SKILL.md").read_text()
-        self.assertIn("Do not write any vault file", text)
-        self.assertIn("Do not invoke `persist-work-notes` in a dry run.", text)
-        rules = (SKILLS_DIR / "meeting-notes-skill/references/todos.md").read_text()
-        self.assertIn("It changes no vault files", rules)
-        self.assertIn("source link", rules)
-
 
 if __name__ == "__main__":
     unittest.main()

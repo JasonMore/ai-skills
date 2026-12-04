@@ -52,6 +52,9 @@ field in `arena`, `babysit`, `interrogate`, and `ship-check`, or
 `user-invocable` in `playbooks`. Those fields remain unchanged. Validate their
 YAML, names, descriptions, bundled files, and source hashes separately. Do not
 report these five files as passing that validator.
+Copilot CLI accepts both fields: `copilot skill list` (version 1.0.120)
+shows all five skills without errors, and its skill schema reads
+`argument-hint`. No metadata change is necessary.
 
 Installing guidance does not install its runtime tools. `babysit` needs Bash,
 `gh`, and `jq`; its scripts are included. Playwright work needs compatible

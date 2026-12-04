@@ -84,6 +84,7 @@
     "skills/principles/references/test-behavior-not-implementation.md": "f5104476701735a3c44ea7d04a2ba96da6d6e1187e585187b08d4f579adb7c29",
     "skills/principles/references/type-system-discipline.md": "74bd93839c5253e59ebdecc2532ebee035b811acd2c0aea52b8a1caef2cddf18",
     "skills/recall/SKILL.md": "c95d870aaa052e702979ed40183a06b47911dd82a6b64b6817d2692348193553",
+    "skills/reflect/SKILL.md": "6392e6e2b69021ff39fcd7b4c8f7407f847266e3551d20fdf2e20e9b8a3df543",
     "skills/seo/SKILL.md": "57cd16566c2c706186b643644dec2884da89c42f296843364c65a40a4d566ae6",
     "skills/seo/references/STRUCTURED-DATA.md": "3e03876f41d223c89dfdbc0a0fe3668454e5d8819aad5379f4541fbf0bd67e17",
     "skills/setup-mattcosta7/SKILL.md": "ac7a1e24fa85c79e7b1496aa6a9c61810281e31845deb2e039dc072fb7061b0a",
@@ -237,6 +238,9 @@
     "recall": {
       "path": "copilot/skills/recall"
     },
+    "reflect": {
+      "path": "copilot/skills/reflect"
+    },
     "seo": {
       "original_source": {
         "repository": "addyosmani/web-quality-skills",
@@ -306,8 +310,6 @@
       "path": "copilot/skills/why"
     }
   },
-  "skipped": {
-    "reflect": "An existing personal skill has this name; it is not replaced."
-  },
+  "skipped": {},
   "source_directory": "copilot/skills"
 }

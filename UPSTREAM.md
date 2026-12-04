@@ -13,14 +13,16 @@ paths, original source revisions where supplied, and SHA-256 file hashes.
 | Engineering | `principles`, `tdd`, `typescript-best-practices`, `typescript-magician`, `statechart` |
 | Writing | `unslop`, `technical-writing`, `documentation` |
 | Web and tests | `best-practices`, `benchmark-checklist`, `vite`, `vitest`, `playwright-cli`, `playwright-component-testing`, `playwright-trace` |
-| Context and lessons | `recall`, `teach`, `sharpen`, `why`, `blast-radius`, `show-me-your-work`, `correct` |
+| Context and lessons | `recall`, `reflect`, `teach`, `sharpen`, `why`, `blast-radius`, `show-me-your-work`, `correct` |
 | Verification and setup | `create-verification-skill`, `maintain-verification-skill`, `setup-mattcosta7`, `ship-check` |
 | Coordination | `playbooks`, `babysit`, `arena`, `interrogate` |
 | Web reference dependencies | `performance`, `core-web-vitals`, `accessibility`, `web-quality-audit`, `seo` |
 
-`reflect` is not imported or installed. An existing personal skill uses that
-name for performance reflections. It is not the upstream lessons skill.
-The installer must not replace it.
+`reflect` is the upstream lessons skill. The earlier personal skill with that
+name writes performance reflections. It now uses the name
+`performance-reflection` and stays only in `~/.copilot/skills`. Its source,
+`github/reflect-skill`, is private and has no license, so this public
+repository does not include it.
 
 The dotfiles snapshot omits `seo`, but `web-quality-audit` links to it.
 The exact `seo` skill and its reference file come from

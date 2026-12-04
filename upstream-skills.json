@@ -1,0 +1,313 @@
+{
+  "files": {
+    "NOTICE-pstack-LICENSE.txt": "bc957ca6bee02792566a1a028d105e02e247c6e77cf057061674273da77b200e",
+    "licenses/addyosmani_web-quality-skills-LICENSE": "c122223ac43e86421958e18623979942c21b642951e2e3736dcb63eff13587c3",
+    "licenses/antfu_skills-LICENSE": "2a596f697b619094b6f4067936e0f385027a393bce32211383db0478774c1cb2",
+    "licenses/mcollina_skills-LICENSE": "55b21f8286eae11ad53f43c3e3ae5bc2797efbfda786087fb547b9a54655947e",
+    "licenses/microsoft_playwright-LICENSE": "45873d00a0dd243596deb4aa23b2493b3d1f0671921bf2538ea431d7380220eb",
+    "licenses/microsoft_playwright-NOTICE": "6d602191187b35b9b01d2cffa01c8469c2c8d9de8a96f1bf868e0f264f51c81d",
+    "skills/accessibility/SKILL.md": "267fb2a0707d6142f2871f22688203a42ba21291a2aa200fb740936e41362b5d",
+    "skills/accessibility/references/A11Y-PATTERNS.md": "f10e238dd4dd3c4f51134c2056bc02d3dd4f8fb6ccc9145c2c1ba7aab4d58140",
+    "skills/accessibility/references/WCAG.md": "16683e025e3833d931c9d880645d98a448827f97e10189b6c8f12c832e7a2361",
+    "skills/arena/SKILL.md": "f475bb323ad6c7997d48a4388beed47d828c12539903072d92c4283ea74443c4",
+    "skills/babysit/SKILL.md": "0d7d08d0f2db2472d8ff7eb017680584a621355d7648a08fd3e9fb625926b7de",
+    "skills/babysit/scripts/pr-status.sh": "7db4d65f3330664fb6a22186fdc2fcf1c2d2ec4ee53d319f2d20362a56859668",
+    "skills/babysit/scripts/reply.sh": "0ce4eeec1b044be92453a1f7c46e9321cec450bdcfc01f34a6315ea0a3dae773",
+    "skills/benchmark-checklist/SKILL.md": "1f7e04c350e8e739c659f529067411631d2b18d3d8148b19a90cf6a947428d17",
+    "skills/best-practices/SKILL.md": "9d1f10a08cd7a94176ce160ec860dbd3ecfadad75d46546001883f1f907c5c3e",
+    "skills/best-practices/references/SECURITY.md": "af021e5db37e921c79b8807d63e1cfc02dcf63614d2806cfba04ba44a1366178",
+    "skills/blast-radius/SKILL.md": "3ceb67e2f8a1dc6996c0c3de034a0d76cace0bbb0fd26a5c87a95d273161ffc2",
+    "skills/core-web-vitals/SKILL.md": "731aa78c0347e8b3e191b75962175bee058ce73817278e610ac0fe546e685914",
+    "skills/core-web-vitals/references/CLS.md": "c4fa0cd6311720b413018471a6ac9240e87db52af3b6e306ffb6684491f15898",
+    "skills/core-web-vitals/references/INP.md": "7d40cf6053e9bb8a8a77e02da7c6b25aa8e6c1c092b48d8f9c8f30e9b25cf3a7",
+    "skills/core-web-vitals/references/LCP.md": "522054d44b7a55409cbde511e8d365f7fa52399dd1e72b8d6b44a92ecddca81f",
+    "skills/correct/SKILL.md": "08e7fcf9fe2a4158312c8d6935190fe03149fe8ffb6e8d5922adc12557be0021",
+    "skills/create-verification-skill/SKILL.md": "7e7a1380a0816e568825fa8d1d0ae707f0114588fbeb06c8499e4cf2388ffd1f",
+    "skills/documentation/SKILL.md": "5c5a5a169459a5be92966c41e6128cc537990d647a495a7755ba72b10bc833ca",
+    "skills/documentation/tile.json": "b4378f41ca1099220c69ff4b6249ced5f688a184ed868e0f05832589c6e7026c",
+    "skills/interrogate/SKILL.md": "4e532ef1904e8c7ec52ababfede6a1b97e20a4d8ba157bf41eb8ab75451c7184",
+    "skills/maintain-verification-skill/SKILL.md": "b81a7d09d8308aaf29cf782e778def9ef0e3668d17bbc6521953852ea9f26563",
+    "skills/performance/SKILL.md": "b0c220185d88c61f7770eb127d8facf86c86d2dd1fd82b86e15a4965a0137265",
+    "skills/performance/references/MEASUREMENT.md": "128f6f20c6c8fb55fcccd8b259cf680811022cf262dc55b03e9d623bcb555a99",
+    "skills/performance/references/RUM.md": "a2bdf660ecb23098afbadfb83254d39cef10c0da82938225f61271bad3f81b19",
+    "skills/playbooks/SKILL.md": "81a4ff0bda46ee1314f8f77cb945478ec01c8873808c49c91edb17300343bc9d",
+    "skills/playbooks/bug-fix.md": "4651b6587b65642bbe7c6f27a460dff71e7fd985a76c8cab7bfbf2eb43358482",
+    "skills/playbooks/feature.md": "13fd9b65ed37a211e28424716d21e564fb101cefe718b55732d35ea979cadd78",
+    "skills/playbooks/investigation.md": "1757c7585da2022ab2006796ad039de21543fb60934ecc7879482e488b76889a",
+    "skills/playbooks/prototype.md": "82e924b72b2febf86dfaa386e6c516910c4bb73a6579aaccd7a0681e83fe8877",
+    "skills/playbooks/refactoring.md": "9205301876af4483bc06f241c0b29249ba5df12f5876da0d6d8ac714d315e617",
+    "skills/playwright-cli/SKILL.md": "62fb70cb680874e8e0f6c57e4597d0bf7a28af2e4605ccb8d7cb769954f97d16",
+    "skills/playwright-cli/references/element-attributes.md": "bf19aa4671e0a50a0fefa9c790f39124e803060eefe395042b723c29fcb7faa2",
+    "skills/playwright-cli/references/playwright-tests.md": "c5b0719fef2cfdff50bd744051b2f9afc119775db4b48e9b2882c1cf3886797c",
+    "skills/playwright-cli/references/pr-attachments.md": "24b118e74598be72e73e24fe223d295b9099c85b1860a7c8f6e5690c9038fa2a",
+    "skills/playwright-cli/references/request-mocking.md": "54e801c9663fc2b6d68ceb058cb1c360724c2499f42acc7852a68e83e5b5f37c",
+    "skills/playwright-cli/references/running-code.md": "eac97e0b77e723f8b1d7b64f276f92efa72f74453f45a805352d27ea1853a495",
+    "skills/playwright-cli/references/session-management.md": "b8d802520d16b8f71b6c043a6327519b54594e4caf54210323e9298a68544826",
+    "skills/playwright-cli/references/storage-state.md": "71e90f774b5a7d61367f2336940f30be7c5693d43197b63d1154634b99ae5045",
+    "skills/playwright-cli/references/test-generation.md": "b9c5dda349a469b9abf9f10f3787135e6521f433f5743de399a164e14e76f7ce",
+    "skills/playwright-cli/references/tracing.md": "4e397e16e6bd92d8696cb815c4ee6dc4ce0be1da9e760e261a9c30b44c7857c7",
+    "skills/playwright-cli/references/video-recording.md": "1c800b897824cb54394c34265d8ebffdbb530adfc8d612c5d798b667a1799f48",
+    "skills/playwright-component-testing/SKILL.md": "60f57b31767d562c30cc5332081418c2945f4d9c998efa6e09191333654dd429",
+    "skills/playwright-component-testing/references/gallery-spec.md": "0ca25dde6112eb379f56eb618585b64dc2dfd13c2f7f956ac7eabbd76a68912b",
+    "skills/playwright-component-testing/references/migration.md": "bc3a336f7970bb7455fa5a38f937e45b35fb0c18d6c3b9f37916a4ff757b7acc",
+    "skills/playwright-component-testing/references/react.md": "54af9cc1cdb6d4ccdb8e811c0abb29b960d5c9304f4df7d1dcf9b8df3f973102",
+    "skills/playwright-component-testing/references/typing.md": "c511025b5c9b02d7f49034a5613c8b478193bf60c90ea6dddb3faf9c6985c82b",
+    "skills/playwright-component-testing/references/vue.md": "d1b129f126c700702a3c00ad8eb6c86898bc941c29a656c1191eb7230650bf8b",
+    "skills/playwright-component-testing/templates/react/Button.story.tsx": "cc1246f6c84c4cb050cb3644e7ce5494a1835c311b01cd398a182b815b1ef792",
+    "skills/playwright-component-testing/templates/react/button.spec.ts": "46471a18cf60201730675c84c316d82f4fe2f2ba7b4612c64e2f08dd63eab1fd",
+    "skills/playwright-component-testing/templates/vue/Button.story.ts": "29148008539109b25218826ecb43d4f46c6c56c87a1accfad6c650ed60c42b13",
+    "skills/playwright-component-testing/templates/vue/button.spec.ts": "46471a18cf60201730675c84c316d82f4fe2f2ba7b4612c64e2f08dd63eab1fd",
+    "skills/playwright-trace/SKILL.md": "c76d28244c05a6474f6030213127cd62253208b06430ea2378576f0669db2c9a",
+    "skills/principles/SKILL.md": "a4377af384b2667591c0cbea7dd6f9bf9cd5c950c949d84ae0ebd8bc94175317",
+    "skills/principles/references/attack-the-premise.md": "8205d0f4747532c89a81532fefaa870d3b88e316e26bca9489f4faf5d25af299",
+    "skills/principles/references/boundary-discipline.md": "a8321ae8c64692ad144580dff9e3d186163fcebb85805c19124d36ff34856f65",
+    "skills/principles/references/build-the-lever.md": "666865fad700151b172f198a6a55d1fa59d2684cc352472f0d4ffd14133beec0",
+    "skills/principles/references/encode-lessons-in-structure.md": "0daaf085c4ef6899a74f05d1b160773a7ca5bfc439cddca970bc2d2f9493df46",
+    "skills/principles/references/exhaust-the-design-space.md": "f12af47a7e4f336bc5074540c474ebd1ada8a68649ad06d6ef6961cac8ccbaff",
+    "skills/principles/references/experience-first.md": "ca79f6794d6ab017dc30684fceb316db54aa5cee820a3e3af5f21fd98cdc37d5",
+    "skills/principles/references/explain-the-number.md": "3436e2cce3cfedf3b2bf575037f8d66a343a2124dfbb8c17dfd4c27bfc8f3ee2",
+    "skills/principles/references/fix-root-causes.md": "7b1850ee3c514f67f9515ab79d9941c753720121a3f92a005103ac8952ac489e",
+    "skills/principles/references/foundational-thinking.md": "52f4e1076e125453fe522accc238c3cc5afcce47bd4698b55731bac3c0672332",
+    "skills/principles/references/guard-the-context-window.md": "1de9dd5af2fe61bbc40c477c02440c9498cc35c1c9fc2c8f88c2abff80583d38",
+    "skills/principles/references/laziness-protocol.md": "574158dc80b610a8a7b06ac43eed29cc00d2290a0853b9551029e1eb1ddb2328",
+    "skills/principles/references/make-operations-idempotent.md": "4d987ee2ff0b5ad4bbfaf067fa5a5d071c99299db3842b19f2f184c76f68eb1e",
+    "skills/principles/references/migrate-callers-then-delete-legacy-apis.md": "25c9e921a2b32212acb2dbf899cbf54b5552e1f41de5f8424af1dcf4d2feb1eb",
+    "skills/principles/references/minimize-reader-load.md": "fd7f4ff38001c345e7eddc6d371c4b55e97cbd20f912de35ff29bf77a7c56e4f",
+    "skills/principles/references/model-the-domain.md": "43b4e8ad97cc0de0f070adeb2e333fa9a9d02783796b9bb9bc0d92361f18df4f",
+    "skills/principles/references/never-block-on-the-human.md": "3dcf9fa0503dcc4d85c8bb415e56a9fc43cbb5fd59d00e65cd936f0707544faf",
+    "skills/principles/references/outcome-oriented-execution.md": "c72fc27e4b4ccf521bdb2031913256faf1ba7d415781e764f255300a340e45b0",
+    "skills/principles/references/prove-it-works.md": "17f566851797f9b0483a63c5e09f4428763ccd3caed457bda7fe04b713b95c94",
+    "skills/principles/references/redesign-from-first-principles.md": "9ee4d34df63633e9780a54808243b8aa230129dc825a7244cc9b2915b16b4a11",
+    "skills/principles/references/separate-before-serializing-shared-state.md": "b6abc5dbd2460ce89ae725d1532987b4d55666a439d31ffb6d34be87d6b52c31",
+    "skills/principles/references/sequence-verifiable-units.md": "d91cd195ff2cfbbaafd48c508bcface63f85b619dd8ea376b0a5e68ae0bcb90c",
+    "skills/principles/references/subtract-before-you-add.md": "53aafbbbe87171b8d712d9cf52b5a8af1c7ac9bfb49f6a18e912195de447aa27",
+    "skills/principles/references/test-behavior-not-implementation.md": "f5104476701735a3c44ea7d04a2ba96da6d6e1187e585187b08d4f579adb7c29",
+    "skills/principles/references/type-system-discipline.md": "74bd93839c5253e59ebdecc2532ebee035b811acd2c0aea52b8a1caef2cddf18",
+    "skills/recall/SKILL.md": "c95d870aaa052e702979ed40183a06b47911dd82a6b64b6817d2692348193553",
+    "skills/seo/SKILL.md": "57cd16566c2c706186b643644dec2884da89c42f296843364c65a40a4d566ae6",
+    "skills/seo/references/STRUCTURED-DATA.md": "3e03876f41d223c89dfdbc0a0fe3668454e5d8819aad5379f4541fbf0bd67e17",
+    "skills/setup-mattcosta7/SKILL.md": "ac7a1e24fa85c79e7b1496aa6a9c61810281e31845deb2e039dc072fb7061b0a",
+    "skills/sharpen/SKILL.md": "a42ecbfb8022721fb6692a881b0c23c13386ba8b228e1445a4170db33645dd27",
+    "skills/ship-check/SKILL.md": "ba4c2453c0b8f48193afbcce597ed451860213423fae1d1f2bfb7fca6728ba37",
+    "skills/show-me-your-work/SKILL.md": "15abe27396bc8d9eedec11b1ed917813c94297244806a9cf02fe84323c5c39bf",
+    "skills/statechart/SKILL.md": "f322526d918c1ffab90ad5a8298d12632d1a4d983b3bfde937ae9044aef8a845",
+    "skills/tdd/SKILL.md": "0ec5d43d27a75ec0a55ef60f83593f9e2e7d904a24fc2f661bb08448b009dde7",
+    "skills/teach/SKILL.md": "2ebf0f0ff2ae8819f92b74a410bf7c0672fa9253143646568cb9cbb65954e811",
+    "skills/technical-writing/SKILL.md": "30927ebd77856bf20b79dad7f47daf052bb06cc01b81059183e50fd805d3c58d",
+    "skills/typescript-best-practices/SKILL.md": "559f186de22c6ccab48e3160e66d6d45dfbe5f3ae98f2b5e28e1290c5ce538cd",
+    "skills/typescript-magician/SKILL.md": "5ae7057a8f87f66f9524ed352321b2d27e3f46df9fadbfb4287c236b5109d9a9",
+    "skills/typescript-magician/rules/array-index-access.md": "acb7f7e0963079f35d91f0dcc9a6a52b3ce545b6775258b68667bf1f4ab3948e",
+    "skills/typescript-magician/rules/as-const-typeof.md": "0201d0fb9cf037e8485ee1f5c65899ade08ad8e5ed2fafa0e965eb6bb33cbf33",
+    "skills/typescript-magician/rules/builder-pattern.md": "b668ac959359e31c9468108afcfc6c27c0b1629b67c5b1f92c886ae6d4ffc7c5",
+    "skills/typescript-magician/rules/conditional-types.md": "7d235e288d3c8086d0528e744243b667bca00316deddfc5cf734ae13f618b91d",
+    "skills/typescript-magician/rules/deep-inference.md": "7eaecbc34e8cacc9e891ec47312cde53cae3cef8de6b16985cfd75e954a5c401",
+    "skills/typescript-magician/rules/error-diagnosis.md": "82aa384781e93681b7b7c2b57845e962cd5c98529d78bf591a4139427b5bf00c",
+    "skills/typescript-magician/rules/function-overloads.md": "191524bbc9adf8bea9301ba119d0aa17fd5ec0fa147812082c65933f55c3fcbd",
+    "skills/typescript-magician/rules/generics-basics.md": "4348366f6fd6597a812658e30a598c774f7b52390dce55301582c86a1fe75b6d",
+    "skills/typescript-magician/rules/infer-keyword.md": "d65b19b058ce6915cb35cf9a65c9c035f7d337189fa3e37f22da82b2bb8e724c",
+    "skills/typescript-magician/rules/mapped-types.md": "816716560b2b2d5fe9fa45fe39d85ede4c11e3d8876fdab80d1dd9af5b4ee75d",
+    "skills/typescript-magician/rules/opaque-types.md": "4b923f166bf4fc68b169ec5a08679f2b9fe229e506d80c1472178a69b5b4bd09",
+    "skills/typescript-magician/rules/template-literal-types.md": "e876d1935654599e4526661cb97767d584a9156c7d36537df3607204b3c9cef9",
+    "skills/typescript-magician/rules/type-narrowing.md": "e33de9000604f05cf69e9224f40b93ffb9c78f543d906d05362deb324f41b7d9",
+    "skills/typescript-magician/rules/utility-types.md": "07af1d7f23ef9b04e284e4d134af85c38066e8100c07cc181775ecd2d583047a",
+    "skills/typescript-magician/tile.json": "9cb229a59a990ec2802d577a83785837dd71aa5e5aa0a29025f207b5f0025b45",
+    "skills/unslop/SKILL.md": "cd871cfb99f117ecbd98dc1bb256a5145fa39fc0c70267975a8a64626b2208b0",
+    "skills/vite/GENERATION.md": "6617ea71d23126c7f357b61bfda7d3e2c5258cdd46a0f70e6ee8cd93d31c74cb",
+    "skills/vite/SKILL.md": "311367ff6b95605d668bd6eb6a2914356d048fd66bd02699e5fedb4332e2a191",
+    "skills/vite/references/build-and-ssr.md": "9beb8b4b7b42a0e7aa729375045f9dcc9a4cbab3158abe3e6ddc9451762f59d3",
+    "skills/vite/references/core-config.md": "818fbba3a9842052bf8ee06213bd74fded5330e5af8b72bf7457cf22666efe87",
+    "skills/vite/references/core-features.md": "cf849bb529f26d250147bdec2502fb3edbea331af9048b9d8fec4217d969cb65",
+    "skills/vite/references/core-plugin-api.md": "879d8fa47b76250f0eaed501754f98db4af9d13b56c9c26c42e8118658c3501f",
+    "skills/vite/references/environment-api.md": "3685282c3d95c3ded6c2f550135b615d441e2c914a5b3189af8c0eac608e9d2c",
+    "skills/vite/references/rolldown-migration.md": "3e4618be20c99ad5919f7d319429052174dbb391217cfb4d7829bde2472ccfb1",
+    "skills/vitest/GENERATION.md": "d3c242c95edbbcaaef80220ed3674910742720c2d2f14b3da34816664d95268e",
+    "skills/vitest/SKILL.md": "01c2da913702dcc3f944b93fe92cdc67d594c9126a6c919653d3fb353a5b8e48",
+    "skills/vitest/references/advanced-environments.md": "845c872d9f0d4fccf9b09b20e98a7528869477c3f40273b0b587f51c7ac66429",
+    "skills/vitest/references/advanced-projects.md": "a91fe2033feb5336c18d154c661fa9f417962a3673de9cc468e6dec933891ae2",
+    "skills/vitest/references/advanced-type-testing.md": "88a5c36d3510200e1ebb5181520b4dcf87939d0d49ac58ead30588689340829c",
+    "skills/vitest/references/advanced-vi.md": "48b29696590615ddff5bcf439bdf50f434182e57bb9d1ec83cfca58d344610fc",
+    "skills/vitest/references/core-cli.md": "83dd37b068b183394e60e4b153481d8f541169a98528462c820412ba35406d2c",
+    "skills/vitest/references/core-config.md": "3f3907631a15c60f7cb5876e8d6f9e560e0f6d7addfdc92efd199dbf2c8d92ee",
+    "skills/vitest/references/core-describe.md": "0c99cd75e7808b0abaaf06eb9ad3ba6046fff0054d1624c8983dfae87d1e0827",
+    "skills/vitest/references/core-expect.md": "78415bb54ab5ca1637ac61b39d11fdb277ec3660d484fa43f598f6b15ed1dd98",
+    "skills/vitest/references/core-hooks.md": "2ff9b1700579a8e734ceb1ec783b01d0bd90837094f729bc65e63d5596a172d4",
+    "skills/vitest/references/core-test-api.md": "0529b5cffcdf08fed41e84fa7cb94c1e47eb102a659621b4c81dbea129678ff7",
+    "skills/vitest/references/features-benchmarking.md": "05dcfd9ec2fa2b4cac77bb2ab3dcd09e1f22d99041d51554cb78ea0ed43b0f86",
+    "skills/vitest/references/features-concurrency.md": "c4ee8b0994270ebd97fa903bb8430faea5a823896bbda1a965dbcf93fc48810a",
+    "skills/vitest/references/features-context.md": "9cf4a1f51af7379055f30bc4b9dde72ce2d8d07037a24835d8803774bb456be8",
+    "skills/vitest/references/features-coverage.md": "6c4562fb5f32fe5671dbe593ca8188e9188244650d0d58400587748393006696",
+    "skills/vitest/references/features-filtering.md": "f9effa2a53bc91a19ea6e3efc178e3372c0baf37272344e306b947d172c06369",
+    "skills/vitest/references/features-mocking.md": "174f420516ed47f06d1a55de67d54f35e9fc141e652409e39d1096d18d1cacfc",
+    "skills/vitest/references/features-reporters.md": "62bbec975ef89f0172e0c6fc39182240c8c5bc2ba3c0f209a1e6ca0432bd326a",
+    "skills/vitest/references/features-snapshots.md": "906f5b111b747a7d1396eef82725c23a590e2ecd4c7d4889679a72f40adcc051",
+    "skills/vitest/references/features-test-tags.md": "6e39db1a7b622b0f325a5cec0fca1e78aab4ed14b8e1a8dbe0eb396e7a0f642d",
+    "skills/web-quality-audit/SKILL.md": "1903cfb4dcba987d50dc7a51f6c19ec43830ff924c2c8f78979d8775fbe20f91",
+    "skills/web-quality-audit/scripts/analyze.sh": "b1b28663af412f746baf5008618e3ae798e322b10ff5ab7ae1830826a6d8e4e2",
+    "skills/why/SKILL.md": "12dd6d7880244a4d9c0be634565e57511631da982b6a951d1f74b182b2e554da"
+  },
+  "repository": "mattcosta7/dotfiles",
+  "revision": "64291d0fee8e77c307d62a5b5e20e1c4eba800a7",
+  "skills": {
+    "accessibility": {
+      "original_source": {
+        "repository": "addyosmani/web-quality-skills",
+        "revision": "afa8da942115f2961fdbfa80807ea0b232ff6c00"
+      },
+      "path": "copilot/skills/accessibility"
+    },
+    "arena": {
+      "path": "copilot/skills/arena"
+    },
+    "babysit": {
+      "path": "copilot/skills/babysit"
+    },
+    "benchmark-checklist": {
+      "path": "copilot/skills/benchmark-checklist"
+    },
+    "best-practices": {
+      "original_source": {
+        "repository": "addyosmani/web-quality-skills",
+        "revision": "afa8da942115f2961fdbfa80807ea0b232ff6c00"
+      },
+      "path": "copilot/skills/best-practices"
+    },
+    "blast-radius": {
+      "path": "copilot/skills/blast-radius"
+    },
+    "core-web-vitals": {
+      "original_source": {
+        "repository": "addyosmani/web-quality-skills",
+        "revision": "afa8da942115f2961fdbfa80807ea0b232ff6c00"
+      },
+      "path": "copilot/skills/core-web-vitals"
+    },
+    "correct": {
+      "path": "copilot/skills/correct"
+    },
+    "create-verification-skill": {
+      "path": "copilot/skills/create-verification-skill"
+    },
+    "documentation": {
+      "original_source": {
+        "repository": "mcollina/skills",
+        "revision": "c75d70dbfbe991d8cec42aeda0b64ff14fbb9ac7"
+      },
+      "path": "copilot/skills/documentation"
+    },
+    "interrogate": {
+      "path": "copilot/skills/interrogate"
+    },
+    "maintain-verification-skill": {
+      "path": "copilot/skills/maintain-verification-skill"
+    },
+    "performance": {
+      "original_source": {
+        "repository": "addyosmani/web-quality-skills",
+        "revision": "afa8da942115f2961fdbfa80807ea0b232ff6c00"
+      },
+      "path": "copilot/skills/performance"
+    },
+    "playbooks": {
+      "path": "copilot/skills/playbooks"
+    },
+    "playwright-cli": {
+      "original_source": {
+        "repository": "microsoft/playwright",
+        "revision": "a804c193562095b0da20e5d4679fa87e4c8e5563"
+      },
+      "path": "copilot/skills/playwright-cli"
+    },
+    "playwright-component-testing": {
+      "original_source": {
+        "repository": "microsoft/playwright",
+        "revision": "a804c193562095b0da20e5d4679fa87e4c8e5563"
+      },
+      "path": "copilot/skills/playwright-component-testing"
+    },
+    "playwright-trace": {
+      "original_source": {
+        "repository": "microsoft/playwright",
+        "revision": "a804c193562095b0da20e5d4679fa87e4c8e5563"
+      },
+      "path": "copilot/skills/playwright-trace"
+    },
+    "principles": {
+      "path": "copilot/skills/principles"
+    },
+    "recall": {
+      "path": "copilot/skills/recall"
+    },
+    "seo": {
+      "original_source": {
+        "repository": "addyosmani/web-quality-skills",
+        "revision": "afa8da942115f2961fdbfa80807ea0b232ff6c00"
+      },
+      "path": "skills/seo"
+    },
+    "setup-mattcosta7": {
+      "path": "copilot/skills/setup-mattcosta7"
+    },
+    "sharpen": {
+      "path": "copilot/skills/sharpen"
+    },
+    "ship-check": {
+      "path": "copilot/skills/ship-check"
+    },
+    "show-me-your-work": {
+      "path": "copilot/skills/show-me-your-work"
+    },
+    "statechart": {
+      "path": "copilot/skills/statechart"
+    },
+    "tdd": {
+      "path": "copilot/skills/tdd"
+    },
+    "teach": {
+      "path": "copilot/skills/teach"
+    },
+    "technical-writing": {
+      "path": "copilot/skills/technical-writing"
+    },
+    "typescript-best-practices": {
+      "path": "copilot/skills/typescript-best-practices"
+    },
+    "typescript-magician": {
+      "original_source": {
+        "repository": "mcollina/skills",
+        "revision": "c75d70dbfbe991d8cec42aeda0b64ff14fbb9ac7"
+      },
+      "path": "copilot/skills/typescript-magician"
+    },
+    "unslop": {
+      "path": "copilot/skills/unslop"
+    },
+    "vite": {
+      "original_source": {
+        "repository": "antfu/skills",
+        "revision": "0ecc25a6dcc805074133f7315fb6965450c70990"
+      },
+      "path": "copilot/skills/vite"
+    },
+    "vitest": {
+      "original_source": {
+        "repository": "antfu/skills",
+        "revision": "0ecc25a6dcc805074133f7315fb6965450c70990"
+      },
+      "path": "copilot/skills/vitest"
+    },
+    "web-quality-audit": {
+      "original_source": {
+        "repository": "addyosmani/web-quality-skills",
+        "revision": "afa8da942115f2961fdbfa80807ea0b232ff6c00"
+      },
+      "path": "copilot/skills/web-quality-audit"
+    },
+    "why": {
+      "path": "copilot/skills/why"
+    }
+  },
+  "skipped": {
+    "reflect": "An existing personal skill has this name; it is not replaced."
+  },
+  "source_directory": "copilot/skills"
+}

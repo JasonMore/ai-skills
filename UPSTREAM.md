@@ -20,9 +20,8 @@ paths, original source revisions where supplied, and SHA-256 file hashes.
 
 `reflect` is the upstream lessons skill. The earlier personal skill with that
 name writes performance reflections. It now uses the name
-`performance-reflection` and stays only in `~/.copilot/skills`. Its source,
-`github/reflect-skill`, is private and has no license, so this public
-repository does not include it.
+`performance-reflection` and stays in the personal skills directory. It is not
+included here because it cannot be redistributed in this public repository.
 
 The dotfiles snapshot omits `seo`, but `web-quality-audit` links to it.
 The exact `seo` skill and its reference file come from

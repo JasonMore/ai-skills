@@ -24,9 +24,17 @@ unrelated paths.
 current file does not mark them done or obsolete.
 
 **Expect:** Todo refresh adds the still-open, non-trivial items to
-`## 🤖 Todos` under the target day. It skips blank items and duplicate tasks.
+the single `# todo` section above the day headings. It skips blank items and duplicate tasks.
 It copies each todo exactly and keeps the source order and group labels. It
 does not fix spelling, change case, rewrite text, add owners, or regroup items.
+
+## Legacy todo headings
+
+**Given:** The current snippet has `# Todos` plus a daily todo section.
+
+**Expect:** Keep one `# todo` at the top. Move the daily list into it without
+changing task text, checkbox states, or group labels. Leave calendar and day
+notes in place. A repeat run adds no copies.
 
 ## Exact todo copy
 

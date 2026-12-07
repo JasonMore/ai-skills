@@ -53,7 +53,8 @@ Collect:
 - Open checkbox todos from the current day or date range.
 - Open action items and follow-up items from linked meeting note sections.
 - Still-open, non-trivial todos from the prior handwritten file's `# todo`
-  section when the current file does not mark them complete.
+  section and any legacy todo sections when the current file does not mark
+  them complete. Recognize prior todo headings regardless of case or plurality.
 
 For each copied todo:
 
@@ -73,16 +74,19 @@ Skip:
 Deduplicate by normalized task text, target URL, and owner. When duplicates
 exist, copy the newest source item exactly.
 
-Write one section under each matching day:
+Write one shared section at the top of the handwritten weekly snippet,
+before the day headings:
 
 ```markdown
-## 🤖 Todos
+# todo
 - [ ] Task (Owner)
 ```
 
-Keep existing todo bullets. Add only missing bullets. Do not sort or rewrite
-user text. Preserve the copied order and group labels. If a day heading is
-missing, append it without moving other content.
+Reuse the existing weekly section and normalize its heading to exactly
+`# todo`. Move task lists from legacy daily todo sections into it. Keep task
+text, checkbox states, and group labels. Do not move calendar or day notes.
+Check the whole week for open and completed copies before adding missing
+tasks. Do not create daily todo sections.
 
 ## Persistence
 

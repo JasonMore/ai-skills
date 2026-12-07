@@ -13,7 +13,37 @@ fi
 
 mkdir -p "${TARGET_DIR}"
 
-for skill_dir in "${SOURCE_DIR}/"*/; do
+skill_dirs=()
+if [[ "$#" -gt 0 ]]; then
+	for skill_name in "$@"; do
+		if [[ ! "${skill_name}" =~ ^[a-z0-9][a-z0-9-]*$ || ! -d "${SOURCE_DIR}/${skill_name}" ]]; then
+			echo "[ai-skills] Unknown skill: ${skill_name}" >&2
+			exit 1
+		fi
+		skill_dirs+=("${SOURCE_DIR}/${skill_name}/")
+	done
+else
+	skill_dirs=("${SOURCE_DIR}/"*/)
+fi
+
+# Check every target before creating links. Never replace another installation.
+for skill_dir in "${skill_dirs[@]}"; do
+	[[ -d "${skill_dir}" ]] || continue
+	skill_name="$(basename "${skill_dir}")"
+	if [[ -n "${CODESPACES:-}" && "${skill_name}" == "codespace-webstorm" ]]; then
+		continue
+	fi
+	skill_target="${TARGET_DIR}/${skill_name}"
+	if [[ -L "${skill_target}" && "$(readlink "${skill_target}")" == "${skill_dir%/}" ]]; then
+		continue
+	fi
+	if [[ -e "${skill_target}" || -L "${skill_target}" ]]; then
+		echo "[ai-skills] Conflict: ${skill_target}; left unchanged. Select only missing skills." >&2
+		exit 1
+	fi
+done
+
+for skill_dir in "${skill_dirs[@]}"; do
 	[[ -d "${skill_dir}" ]] || continue
 	skill_name="$(basename "${skill_dir}")"
 	if [[ -n "${CODESPACES:-}" && "${skill_name}" == "codespace-webstorm" ]]; then
@@ -21,7 +51,10 @@ for skill_dir in "${SOURCE_DIR}/"*/; do
 		continue
 	fi
 	skill_target="${TARGET_DIR}/${skill_name}"
-	rm -rf -- "${skill_target}"
+	if [[ -L "${skill_target}" && "$(readlink "${skill_target}")" == "${skill_dir%/}" ]]; then
+		echo "[ai-skills] Already linked ${skill_name}"
+		continue
+	fi
 	ln -s "${skill_dir%/}" "${skill_target}"
 	echo "[ai-skills] Linked ${skill_name}"
 done

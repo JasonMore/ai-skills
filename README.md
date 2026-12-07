@@ -8,7 +8,21 @@ Personal AI agent skills. This repository is the source of truth for skills inst
 ./install
 ```
 
-The installer symlinks each directory under `skills/` into `~/.copilot/skills/`. It preserves skills from other sources unless they use the same name.
+The installer symlinks each directory under `skills/` into `~/.copilot/skills/`.
+It checks all targets first. If a target is a directory, file, or link to a
+different location, it stops without replacing it. Existing links to the same
+source stay unchanged.
+
+To install only selected skills:
+
+```bash
+./install principles tdd
+```
+
+Run the installer from a permanent checkout. Links point to that checkout, so
+do not install from a temporary worktree. The imported agent skills use a
+permanent checkout at `~/.local/share/ai-skills`. See
+[upstream sources and limits](UPSTREAM.md).
 
 Meeting Notes is maintained in `JasonMore/work_notes` under
 `.github/skills/meeting-notes-skill/`. Run that skill's `install` script to keep

@@ -518,7 +518,7 @@ def create_rule(conn, now, fields):
     key = title_key(fields["title"])
     existing = conn.execute(
         "SELECT id FROM rules WHERE title_key = ? AND scope = ? AND merged_into IS NULL "
-        "AND status != 'retired'",
+        "ORDER BY status = 'retired', id LIMIT 1",
         (key, fields["scope"]),
     ).fetchone()
     if existing:
@@ -704,17 +704,28 @@ def target_status(rule, via):
     return "proposed" if via == "proposal" else "active"
 
 
-def do_promote(ledger, now, rule_id, via, ref, force):
-    rule = resolve_rule(ledger, rule_id)
-    if rule["status"] not in ("candidate", "ready", "proposed"):
-        raise DreamError("Rule %d is %s. Use strengthen for a weak rule." % (rule["id"], rule["status"]))
-    if rule["status"] == "candidate" and not force:
-        raise DreamError("Rule %d is still a candidate. Use --force to promote it early." % rule["id"])
-    if via == "proposal" and rule["status"] == "proposed":
-        raise DreamError("Rule %d is already proposed." % rule["id"])
-    status = target_status(rule, via)
-    since = now if status == "active" else None
+@contextlib.contextmanager
+def rule_change(ledger, rule_id, expected):
+    """A review may be open while another panel or the nightly job changes a rule."""
     with transaction(ledger):
+        rule = resolve_rule(ledger, rule_id)
+        if expected is not None and (
+            rule["id"] != rule_id or expected != "%s:%d" % (rule["status"], rule["revision"])
+        ):
+            raise DreamError("This rule changed. Refresh the dashboard and review it again.")
+        yield rule
+
+
+def do_promote(ledger, now, rule_id, via, ref, force, expected=None):
+    with rule_change(ledger, rule_id, expected) as rule:
+        if rule["status"] not in ("candidate", "ready", "proposed"):
+            raise DreamError("Rule %d is %s. Use strengthen for a weak rule." % (rule["id"], rule["status"]))
+        if rule["status"] == "candidate" and not force:
+            raise DreamError("Rule %d is still a candidate. Use --force to promote it early." % rule["id"])
+        if via == "proposal" and rule["status"] == "proposed":
+            raise DreamError("Rule %d is already proposed." % rule["id"])
+        status = target_status(rule, via)
+        since = now if status == "active" else None
         ledger.execute(
             "UPDATE rules SET status = ?, active_since = ?, promoted_via = ?, promoted_ref = ?, "
             "promoted_at = ?, recurrences = 0, updated_at = ? WHERE id = ?",
@@ -724,18 +735,26 @@ def do_promote(ledger, now, rule_id, via, ref, force):
     return {"rule_id": rule["id"], "status": status, "active_since": since}
 
 
-def do_strengthen(ledger, now, rule_id, rule_text, via, ref):
-    rule = resolve_rule(ledger, rule_id)
-    if rule["status"] not in ("weak", "active", "healed", "queued", "proposed"):
-        raise DreamError("Rule %d is %s and cannot be strengthened." % (rule["id"], rule["status"]))
+def do_strengthen(ledger, now, rule_id, rule_text, via, ref, expected=None):
     rule_text = " ".join(rule_text.split())
     if not rule_text or len(rule_text) > MAX_RULE_TEXT:
         raise DreamError("rule_text must have 1 to %d characters." % MAX_RULE_TEXT)
     if "dream:start" in rule_text or "dream:end" in rule_text:
         raise DreamError("rule_text must not contain a dream marker.")
-    status = target_status(rule, via)
-    since = now if status == "active" else None
-    with transaction(ledger):
+    with rule_change(ledger, rule_id, expected) as rule:
+        if rule["status"] not in LIVE:
+            raise DreamError("Rule %d is %s and cannot be strengthened." % (rule["id"], rule["status"]))
+        if rule_text == rule["rule_text"]:
+            raise DreamError("The rule text did not change. Edit the text or cancel.")
+        if rule["status"] in ("candidate", "ready"):
+            ledger.execute(
+                "UPDATE rules SET rule_text = ?, revision = revision + 1, updated_at = ? WHERE id = ?",
+                (rule_text, now, rule["id"]),
+            )
+            log_event(ledger, now, rule["id"], "edited", "revision %d" % (rule["revision"] + 1))
+            return {"rule_id": rule["id"], "status": rule["status"], "revision": rule["revision"] + 1, "active_since": None}
+        status = target_status(rule, via)
+        since = now if status == "active" else None
         ledger.execute(
             "UPDATE rules SET rule_text = ?, revision = revision + 1, status = ?, active_since = ?, "
             "promoted_via = ?, promoted_ref = ?, promoted_at = ?, recurrences = 0, updated_at = ? WHERE id = ?",
@@ -759,9 +778,8 @@ def do_merge(ledger, now, from_id, into_id):
     return {"merged": source["id"], "into": target["id"]}
 
 
-def do_retire(ledger, now, rule_id, reason):
-    rule = resolve_rule(ledger, rule_id)
-    with transaction(ledger):
+def do_retire(ledger, now, rule_id, reason, expected=None):
+    with rule_change(ledger, rule_id, expected) as rule:
         ledger.execute("UPDATE rules SET status = 'retired', updated_at = ? WHERE id = ?", (now, rule["id"]))
         log_event(ledger, now, rule["id"], "retired", reason or "")
     return {"rule_id": rule["id"], "status": "retired"}
@@ -938,6 +956,35 @@ def do_activate(ledger, now, ref):
 # ---------------------------------------------------------------- report
 
 
+def healing_stats(ledger):
+    healed = ledger.execute("SELECT COUNT(*) FROM events WHERE kind = 'healed'").fetchone()[0]
+    weak = ledger.execute("SELECT COUNT(*) FROM events WHERE kind = 'weak'").fetchone()[0]
+    active = ledger.execute("SELECT COUNT(*) FROM rules WHERE status = 'active' AND merged_into IS NULL").fetchone()[0]
+    ended = healed + weak
+    return {
+        "healed": healed, "weak": weak, "active": active, "days": HEAL_DAYS,
+        "rate": round(100.0 * healed / ended) if ended else None,
+    }
+
+
+def do_dashboard():
+    path = home_dir() / "ledger.db"
+    if not path.is_file():
+        raise DreamError("Dream ledger not found: %s. Run dream init first." % path)
+    # SQLite may need to create WAL sidecars. Do not create a database or allow SQL writes.
+    with contextlib.closing(sqlite3.connect(path.absolute().as_uri() + "?mode=rw", uri=True)) as ledger:
+        ledger.row_factory = sqlite3.Row
+        ledger.execute("PRAGMA query_only = ON")
+        ledger.execute("BEGIN")
+        rules = {r["id"]: dict(rule_dict(r), corrections=[]) for r in list_rules(ledger, LIVE + ("retired",))}
+        for row in ledger.execute("SELECT rule_id, ts, session_id, user_text FROM corrections ORDER BY ts DESC, id DESC"):
+            rules[row["rule_id"]]["corrections"].append(dict(row))
+        return {
+            "rules": list(rules.values()), "healing": healing_stats(ledger),
+            "scanned_through": get_meta(ledger, "scanned_through"),
+        }
+
+
 def rule_line(rule):
     return "- **#%d %s** (%s, %d %s in %d %s, last %s)" % (
         rule["id"], rule["title"], rule["scope"],
@@ -960,8 +1007,7 @@ def build_report(ledger, now, notes):
     by_status = {}
     for rule in rules:
         by_status.setdefault(rule["status"], []).append(rule)
-    healed = ledger.execute("SELECT COUNT(*) FROM events WHERE kind = 'healed'").fetchone()[0]
-    weak = ledger.execute("SELECT COUNT(*) FROM events WHERE kind = 'weak'").fetchone()[0]
+    stats = healing_stats(ledger)
     lines = ["# Dream report", "", "Generated: %s" % now, ""]
     lines += ["## Run", "",
               "- Watermark: turn id %s" % get_meta(ledger, "watermark", "none"),
@@ -998,13 +1044,12 @@ def build_report(ledger, now, notes):
     if not any_action:
         lines += ["Nothing needs action.", ""]
     lines += ["## Self-healing", ""]
-    ended = healed + weak
-    rate = ("%d%%" % round(100.0 * healed / ended)) if ended else "not known yet"
+    rate = "%d%%" % stats["rate"] if stats["rate"] is not None else "not known yet"
     lines += [
-        "- Measurement windows that ended healed: %d" % healed,
-        "- Measurement windows that ended weak: %d" % weak,
+        "- Measurement windows that ended healed: %d" % stats["healed"],
+        "- Measurement windows that ended weak: %d" % stats["weak"],
         "- Heal rate: %s" % rate,
-        "- Active rules still in their %d day window: %d" % (HEAL_DAYS, len(by_status.get("active", []))),
+        "- Active rules still in their %d day window: %d" % (stats["days"], stats["active"]),
         "",
         "## Recent corrections",
         "",
@@ -1104,14 +1149,16 @@ def build_parser():
     p.add_argument("--ready-sessions", type=int, default=READY_MIN_SESSIONS)
     p.add_argument("--heal-days", type=int, default=HEAL_DAYS)
 
-    p = sub.add_parser("promote", parents=[common], help="Record that a rule is now in effect.")
-    p.add_argument("--rule-id", type=int, required=True)
+    change = argparse.ArgumentParser(add_help=False, parents=[common])
+    change.add_argument("--rule-id", type=int, required=True)
+    change.add_argument("--if-current", help="Require the displayed status:revision before applying a change.")
+
+    p = sub.add_parser("promote", parents=[change], help="Record that a rule is now in effect.")
     p.add_argument("--via", choices=VIA_CHOICES, required=True)
     p.add_argument("--ref", default="")
     p.add_argument("--force", action="store_true")
 
-    p = sub.add_parser("strengthen", parents=[common], help="Replace the text of a weak rule.")
-    p.add_argument("--rule-id", type=int, required=True)
+    p = sub.add_parser("strengthen", parents=[change], help="Edit rule text without promoting a candidate.")
     p.add_argument("--rule-text", required=True)
     p.add_argument("--via", choices=VIA_CHOICES, required=True)
     p.add_argument("--ref", default="")
@@ -1128,14 +1175,14 @@ def build_parser():
     p.add_argument("--from-id", type=int, required=True)
     p.add_argument("--into-id", type=int, required=True)
 
-    p = sub.add_parser("retire", parents=[common], help="Stop tracking a rule.")
-    p.add_argument("--rule-id", type=int, required=True)
+    p = sub.add_parser("retire", parents=[change], help="Stop tracking a rule.")
     p.add_argument("--reason", default="")
 
     p = sub.add_parser("report", parents=[common], help="Write report.md and rules.md.")
     p.add_argument("--note", action="append", default=[])
 
     sub.add_parser("status", parents=[common], help="Show ledger counts.")
+    sub.add_parser("dashboard", parents=[common], help="Read all rules, corrections, and self-healing results.")
     return parser
 
 
@@ -1143,6 +1190,9 @@ def run(args) -> int:
     now = current_time(getattr(args, "now", None))
     session_store = getattr(args, "session_store", None)
     command = args.command
+    if command == "dashboard":
+        emit(do_dashboard())
+        return 0
     ledger = open_ledger()
     try:
         if command in ("init", "scan", "commit-watermark", "record"):
@@ -1168,9 +1218,9 @@ def run(args) -> int:
         elif command == "score":
             emit(do_score(ledger, now, args.ready_repeats, args.ready_sessions, args.heal_days))
         elif command == "promote":
-            emit(do_promote(ledger, now, args.rule_id, args.via, args.ref, args.force))
+            emit(do_promote(ledger, now, args.rule_id, args.via, args.ref, args.force, args.if_current))
         elif command == "strengthen":
-            emit(do_strengthen(ledger, now, args.rule_id, args.rule_text, args.via, args.ref))
+            emit(do_strengthen(ledger, now, args.rule_id, args.rule_text, args.via, args.ref, args.if_current))
         elif command == "render-instructions":
             emit(do_render_instructions(ledger, now, args.target, args.cap, args.dry_run))
         elif command == "activate":
@@ -1178,7 +1228,7 @@ def run(args) -> int:
         elif command == "merge":
             emit(do_merge(ledger, now, args.from_id, args.into_id))
         elif command == "retire":
-            emit(do_retire(ledger, now, args.rule_id, args.reason))
+            emit(do_retire(ledger, now, args.rule_id, args.reason, args.if_current))
         elif command == "report":
             emit(do_report(ledger, now, args.note))
         elif command == "status":

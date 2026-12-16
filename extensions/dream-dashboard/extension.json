@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "initialization": "module",
+  "canvases": [
+    {
+      "id": "dream-dashboard",
+      "displayName": "Dream dashboard",
+      "description": "Review local Copilot corrections, promote, edit or reject rules, and check self-healing results.",
+      "inputSchema": { "type": "object", "additionalProperties": false },
+      "actions": [
+        {
+          "name": "summary",
+          "description": "Read current rule counts by status, correction totals, and self-healing results.",
+          "inputSchema": { "type": "object", "additionalProperties": false }
+        }
+      ]
+    }
+  ]
+}

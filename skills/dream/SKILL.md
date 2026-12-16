@@ -7,7 +7,7 @@ description: >
   the managed block of the dotfiles Copilot instructions file, and measures
   whether each rule works. Use when the prompt contains [dream-run], or when the
   user asks to run dream, review corrections, check learned rules, or see the
-  dream report.
+  Dream report or dashboard.
 ---
 
 # Dream
@@ -45,13 +45,36 @@ The script opens `~/.copilot/session-store.db` read-only. It never writes there.
 | `commit-watermark --id N [--rewind]` | Move the watermark after `record` works. `--rewind` allows a lower id. |
 | `score` | Update counts. Move rules through the status flow. |
 | `promote --rule-id N --via V` | `instructions`, `proposal`, or `manual`. |
-| `strengthen --rule-id N --rule-text T --via V` | Rewrite a weak rule. |
+| `strengthen --rule-id N --rule-text T --via V` | Edit a rule. A candidate or ready rule keeps its status. |
 | `render-instructions --target FILE` | Rewrite the dream block in the file. |
 | `activate --ref SHA` | Start the clock for pushed rules. |
 | `merge --from-id A --into-id B` | Merge a duplicate rule. |
 | `retire --rule-id N` | Stop tracking a rule. |
 | `report [--note T]` | Write `report.md` and `rules.md`. |
 | `status` | Show the watermark and counts. |
+| `dashboard` | Read rules, corrections, and self-healing results as JSON. |
+
+## Local review
+
+When the user asks to review rules on their laptop, open the `dream-dashboard`
+canvas with input `{}`. Do not run the nightly workflow for a review. The
+`summary` action reads counts without returning the user's words. If the canvas
+is not available, run `./install dream` in the permanent ai-skills checkout
+and reload extensions.
+
+The dashboard reads the local ledger. It does not collect turns from other
+machines. Select a rule to see the original corrections. Choose:
+
+- **Promote** to skip the repeat threshold. A user rule goes into the queue
+  for the next nightly dotfiles update. A repository rule becomes a proposal.
+- **Edit** to change the text. An edit to a user rule already in effect goes
+  back into the queue. It does not start a new check until the push succeeds.
+- **Reject** to retire the rule. Dream keeps its history. The next nightly
+  update removes it from the instructions.
+
+The buttons use `promote --force`, `strengthen`, and `retire` with
+`--if-current STATUS:REVISION`. If the rule changed, refresh before you retry.
+Cloud agents get the instructions from dotfiles, not from the dashboard.
 
 ## Nightly workflow
 
@@ -62,7 +85,8 @@ session that has this marker, so the nightly run never learns from itself.
 2. Learn from new turns. Repeat until `remaining` is `false` or you have judged
    600 pairs in this run:
    1. Run `$DREAM scan --limit 40`. The last line has `"type": "batch"`.
-   2. Run `$DREAM rules --compact` to see the current rules.
+   2. Run `$DREAM rules --compact` and `$DREAM rules --compact --status retired`
+      to match both live and rejected rules.
    3. Judge every pair. Follow [judging](references/judging.md). A pair is a
       correction only when the user says an earlier agent action was wrong,
       unwanted, or against a known preference. The keyword score only sorts the

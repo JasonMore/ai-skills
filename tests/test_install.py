@@ -36,6 +36,22 @@ class InstallTests(unittest.TestCase):
             )
         self.assertFalse((self.target / "beta").exists())
 
+    def test_dream_installs_its_local_canvas_only_when_selected(self):
+        (self.repo / "skills" / "dream").mkdir()
+        source = self.repo / "extensions" / "dream-dashboard"
+        source.mkdir(parents=True)
+        target = self.target.parent / "extensions" / source.name
+        self.assertEqual(self.run_install("alpha").returncode, 0)
+        self.assertFalse(target.is_symlink())
+        target.mkdir(parents=True)
+        self.assertIn("Conflict:", self.run_install("dream").stderr)
+        self.assertFalse((self.target / "dream").is_symlink())
+        target.rmdir()
+        for names in [("dream",), ()]:
+            result = self.run_install(*names)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(target.readlink(), source)
+
     def test_conflicts_stop_before_any_links_are_created(self):
         for kind in ("directory", "file", "link", "broken-link"):
             with self.subTest(kind=kind):

@@ -51,8 +51,14 @@ A recurrence is a correction linked to the rule when both are true:
 - The correction turn is after `active_since`.
 - The session started after `active_since`. An older session never loaded the rule.
 
+`strengthen` edits a `candidate` or `ready` rule without promoting it. It
+increments the revision and logs `edited`. For a rule already in effect,
 `strengthen --via instructions` puts the rule back to `queued` with the new
-text. The clock restarts at the next `activate`. `weak_count` keeps its value.
+text and logs `strengthened`. The clock restarts at the next `activate`.
+`weak_count` keeps its value.
+
+`dashboard` includes retired rules and their corrections. It omits merged
+rules because their corrections now belong to the rule they joined.
 
 ## Self-healing measure
 

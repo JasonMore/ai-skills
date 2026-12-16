@@ -19,6 +19,11 @@ To install only selected skills:
 ./install principles tdd
 ```
 
+On a laptop, `./install dream` also links `extensions/dream-dashboard/` into
+`~/.copilot/extensions/`. Reload extensions in Copilot, then ask to open the
+[Dream dashboard](skills/dream/SKILL.md#local-review). The installer skips the
+canvas in Codespaces.
+
 Run the installer from a permanent checkout. Links point to that checkout, so
 do not install from a temporary worktree. The imported agent skills use a
 permanent checkout at `~/.local/share/ai-skills`. See

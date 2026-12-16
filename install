@@ -26,23 +26,8 @@ else
 	skill_dirs=("${SOURCE_DIR}/"*/)
 fi
 
-# Check every target before creating links. Never replace another installation.
-for skill_dir in "${skill_dirs[@]}"; do
-	[[ -d "${skill_dir}" ]] || continue
-	skill_name="$(basename "${skill_dir}")"
-	if [[ -n "${CODESPACES:-}" && "${skill_name}" == "codespace-webstorm" ]]; then
-		continue
-	fi
-	skill_target="${TARGET_DIR}/${skill_name}"
-	if [[ -L "${skill_target}" && "$(readlink "${skill_target}")" == "${skill_dir%/}" ]]; then
-		continue
-	fi
-	if [[ -e "${skill_target}" || -L "${skill_target}" ]]; then
-		echo "[ai-skills] Conflict: ${skill_target}; left unchanged. Select only missing skills." >&2
-		exit 1
-	fi
-done
-
+sources=()
+targets=()
 for skill_dir in "${skill_dirs[@]}"; do
 	[[ -d "${skill_dir}" ]] || continue
 	skill_name="$(basename "${skill_dir}")"
@@ -50,11 +35,37 @@ for skill_dir in "${skill_dirs[@]}"; do
 		echo "[ai-skills] Skipped ${skill_name} in GitHub Codespaces"
 		continue
 	fi
-	skill_target="${TARGET_DIR}/${skill_name}"
-	if [[ -L "${skill_target}" && "$(readlink "${skill_target}")" == "${skill_dir%/}" ]]; then
-		echo "[ai-skills] Already linked ${skill_name}"
+	sources+=("${skill_dir%/}")
+	targets+=("${TARGET_DIR}/${skill_name}")
+	if [[ "${skill_name}" == "dream" && -z "${CODESPACES:-}" ]]; then
+		sources+=("${REPO_DIR}/extensions/dream-dashboard")
+		targets+=("${HOME}/.copilot/extensions/dream-dashboard")
+	fi
+done
+
+# Check every target before creating links. Never replace another installation.
+for i in "${!sources[@]}"; do
+	target="${targets[i]}"
+	if [[ ! -d "${sources[i]}" ]]; then
+		echo "[ai-skills] Missing source directory: ${sources[i]}" >&2
+		exit 1
+	fi
+	if [[ -L "${target}" && "$(readlink "${target}")" == "${sources[i]}" ]]; then
 		continue
 	fi
-	ln -s "${skill_dir%/}" "${skill_target}"
-	echo "[ai-skills] Linked ${skill_name}"
+	if [[ -e "${target}" || -L "${target}" ]]; then
+		echo "[ai-skills] Conflict: ${target}; left unchanged. Select only missing skills." >&2
+		exit 1
+	fi
+done
+
+for i in "${!sources[@]}"; do
+	target="${targets[i]}"
+	if [[ -L "${target}" && "$(readlink "${target}")" == "${sources[i]}" ]]; then
+		echo "[ai-skills] Already linked ${target##*/}"
+		continue
+	fi
+	mkdir -p "$(dirname "${target}")"
+	ln -s "${sources[i]}" "${target}"
+	echo "[ai-skills] Linked ${target##*/}"
 done

@@ -493,6 +493,8 @@ class StatusFlowTest(DreamTestCase):
         _, lines, _ = self.cli("--now", "2026-12-27T00:00:00Z", "score")
         self.assertEqual([(c["from"], c["to"]) for c in lines[0]["changes"]], [("healed", "weak")])
         self.assertEqual((self.events("weak"), self.events("healed"), self.events("strengthened")), (2, 1, 1))
+        stats = self.cli("dashboard")[1][0]["healing"]
+        self.assertEqual((stats["weak"], stats["healed"], stats["rate"], stats["active"]), (2, 1, 33, 0))
 
     def test_rule_does_not_heal_before_the_scan_covers_the_window(self):
         self.seed_ready_rule()
@@ -529,6 +531,73 @@ class StatusFlowTest(DreamTestCase):
         self.assertIn("--force", error)
         self.cli("promote", "--rule-id", "1", "--via", "instructions", "--force")
         self.assertEqual(self.rule()["status"], "queued")
+
+
+class DashboardTest(DreamTestCase):
+    def test_read_does_not_create_a_missing_ledger(self):
+        code, _, error = self.cli("dashboard", ok=False)
+        self.assertEqual(code, 2)
+        self.assertIn("Dream ledger not found", error)
+        self.assertFalse((self.home / "ledger.db").exists())
+
+    def test_review_shows_source_words_and_keeps_retired_history(self):
+        self.add_rule(1, scope="owner/repo")
+        self.add_rule(2)
+        self.cli("retire", "--rule-id", "1", "--if-current", "candidate:1")
+        self.cli("promote", "--rule-id", "2", "--via", "instructions", "--force", "--if-current", "candidate:1")
+        self.go_live("2026-12-05T09:00:00Z")
+        before = (self.home / "ledger.db").read_bytes()
+        data = self.cli("dashboard")[1][0]
+        self.assertEqual(before, (self.home / "ledger.db").read_bytes())
+        self.assertEqual((data["healing"]["active"], data["healing"]["rate"]), (1, None))
+        first, second = data["rules"]
+        self.assertEqual((first["scope"], first["status"], second["status"]), ("owner/repo", "retired", "active"))
+        self.assertEqual(first["corrections"], [{
+            "rule_id": 1, "ts": "2026-12-02T10:05:00Z", "session_id": "rule1", "user_text": CORRECTION,
+        }])
+        self.assertEqual(second["corrections"][0]["session_id"], "rule2")
+
+    def test_unchanged_text_does_not_restart_an_active_check(self):
+        self.add_rule(1)
+        self.cli("promote", "--rule-id", "1", "--via", "instructions", "--force")
+        self.go_live("2026-12-05T09:00:00Z")
+        code, _, _ = self.cli("strengthen", "--rule-id", "1", "--via", "instructions",
+                              "--rule-text", " Follow  rule 1. ", "--if-current", "active:1", ok=False)
+        self.assertEqual(code, 2)
+        self.assertEqual((self.rule()["status"], self.rule()["revision"], self.events("strengthened")), ("active", 1, 0))
+
+    def test_edit_does_not_promote_and_stale_actions_cannot_overwrite_a_change(self):
+        self.add_rule(1)
+        args = ("--rule-id", "1", "--if-current", "candidate:1")
+        self.cli("strengthen", *args, "--via", "instructions", "--rule-text", "Use spaces.")
+        self.assertEqual((self.rule()["status"], self.rule()["revision"], self.events("edited")), ("candidate", 2, 1))
+        for action in [("retire",), ("promote", "--via", "instructions", "--force"),
+                       ("strengthen", "--via", "instructions", "--rule-text", "Old edit.")]:
+            code, _, error = self.cli(*action, *args, ok=False)
+            self.assertEqual(code, 2)
+            self.assertIn("Refresh", error)
+        self.cli("promote", "--rule-id", "1", "--if-current", "candidate:2", "--via", "instructions", "--force")
+        self.assertEqual(self.cli("retire", "--rule-id", "1", "--if-current", "candidate:2", ok=False)[0], 2)
+        self.assertEqual((self.rule()["rule_text"], self.rule()["status"]), ("Use spaces.", "queued"))
+        self.assertEqual(self.events("retired"), 0)
+
+    def test_a_merge_does_not_redirect_a_stale_rejection(self):
+        self.add_rule(1)
+        self.add_rule(2)
+        self.cli("merge", "--from-id", "1", "--into-id", "2")
+        code, _, _ = self.cli("retire", "--rule-id", "1", "--if-current", "candidate:1", ok=False)
+        self.assertEqual(code, 2)
+        self.assertEqual(self.rule(2)["status"], "candidate")
+        self.assertEqual(len(self.cli("dashboard")[1][0]["rules"]), 1)
+
+    def test_rejection_survives_another_correction_with_the_same_title_and_scope(self):
+        self.add_rule(1)
+        self.cli("retire", "--rule-id", "1")
+        turn = self.add_turn("rule1", 2, CORRECTION, "ok", "2026-12-03T00:00:00Z")
+        result = self.record([{"turn_id": turn, "is_correction": True, "new_rule": dict(NEW_RULE, title="Rule 1")}])
+        self.assertEqual(result["new_rules"], [])
+        self.cli("score", "--ready-repeats", "1", "--ready-sessions", "1")
+        self.assertEqual((self.rule()["status"], self.rule()["repeat_count"]), ("retired", 2))
 
 
 class RenderTest(DreamTestCase):

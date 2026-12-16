@@ -48,16 +48,18 @@ correction adds noise to a rule.
 
 ## Match to an existing rule
 
-Run `rules --compact` before each batch. Compare the wrong and right
-behavior, not the words. Two corrections match when the same agent mistake
-caused them and the same fix solves them.
+Run `rules --compact` and `rules --compact --status retired` before each batch.
+Compare the wrong and right behavior, not the words. Two corrections match
+when the same agent mistake caused them and the same fix solves them.
 
 - If a rule matches, use `rule_id`. This is how recurrences get counted.
   Link to an `active`, `weak`, or `healed` rule too. Do not make a new rule.
+- If a rejected rule matches, link to its `rule_id`. It stays `retired`.
+  Do not merge it into a live rule or promote it.
 - If two new corrections in the same batch match, give the first a `key` and
   give the next one `rule_key`.
 - If nothing matches, write a `new_rule`. A new rule with the same title and
-  scope as a live rule joins that rule.
+  scope as an existing rule joins that rule.
 - If you find two rules for one mistake, run `merge`.
 
 ## Write a rule

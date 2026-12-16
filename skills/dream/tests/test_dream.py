@@ -1,0 +1,603 @@
+"""Synthetic-only tests for the dream ledger. They never read the real session store."""
+
+from __future__ import annotations
+
+import contextlib
+import hashlib
+import importlib.util
+import io
+import json
+import os
+import sqlite3
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+MODULE_PATH = Path(__file__).resolve().parent.parent / "scripts" / "dream.py"
+SPEC = importlib.util.spec_from_file_location("dream", MODULE_PATH)
+assert SPEC and SPEC.loader
+dream = importlib.util.module_from_spec(SPEC)
+sys.modules[SPEC.name] = dream
+SPEC.loader.exec_module(dream)
+
+STORE_SCHEMA = """
+CREATE TABLE sessions (
+    id TEXT PRIMARY KEY, cwd TEXT, repository TEXT, branch TEXT, summary TEXT,
+    created_at TEXT DEFAULT (datetime('now')), updated_at TEXT DEFAULT (datetime('now')),
+    host_type TEXT
+);
+CREATE TABLE turns (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    session_id TEXT NOT NULL REFERENCES sessions(id),
+    turn_index INTEGER NOT NULL,
+    user_message TEXT,
+    assistant_response TEXT,
+    timestamp TEXT DEFAULT (datetime('now')),
+    UNIQUE(session_id, turn_index)
+);
+"""
+
+CORRECTION = "no, I said do not use tabs. Use spaces instead."
+NEW_RULE = {
+    "key": "spaces",
+    "title": "Use spaces, not tabs",
+    "wrong_behavior": "Indents code with tabs",
+    "right_behavior": "Indents code with spaces",
+    "rule_text": "Indent code with spaces. Never use tab characters.",
+    "scope": "user",
+}
+
+
+INSTRUCTIONS = """# Instructions
+
+Keep this line.
+
+## Learned corrections (managed by dream)
+<!-- dream:start -->
+<!-- dream:end -->
+
+## Tail
+Keep this too.
+"""
+
+
+class DreamTestCase(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = Path(tmp.name)
+        self.store_file = self.tmp / "session-store.db"
+        self.home = self.tmp / "dream"
+        conn = sqlite3.connect(self.store_file)
+        conn.executescript(STORE_SCHEMA)
+        conn.commit()
+        conn.close()
+        self.instructions = self.tmp / "copilot-instructions.md"
+        self.instructions.write_text(INSTRUCTIONS)
+        env = patch.dict(os.environ, {"DREAM_HOME": str(self.home), "DREAM_SESSION_STORE": str(self.store_file)})
+        env.start()
+        self.addCleanup(env.stop)
+
+    def add_session(self, session_id, created, turns, repository="owner/repo"):
+        """turns: list of (user, assistant, timestamp). Returns the turn row ids."""
+        conn = sqlite3.connect(self.store_file)
+        conn.execute(
+            "INSERT INTO sessions (id, repository, summary, created_at) VALUES (?, ?, ?, ?)",
+            (session_id, repository, "Test session", created),
+        )
+        ids = []
+        for index, (user, assistant, stamp) in enumerate(turns):
+            cursor = conn.execute(
+                "INSERT INTO turns (session_id, turn_index, user_message, assistant_response, timestamp) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (session_id, index, user, assistant, stamp),
+            )
+            ids.append(cursor.lastrowid)
+        conn.commit()
+        conn.close()
+        return ids
+
+    def add_turn(self, session_id, turn_index, user, assistant, stamp):
+        conn = sqlite3.connect(self.store_file)
+        cursor = conn.execute(
+            "INSERT INTO turns (session_id, turn_index, user_message, assistant_response, timestamp) "
+            "VALUES (?, ?, ?, ?, ?)",
+            (session_id, turn_index, user, assistant, stamp),
+        )
+        conn.commit()
+        conn.close()
+        return cursor.lastrowid
+
+    def add_rule(self, number, scope="user"):
+        """Record one correction that creates a rule. Returns the rule id."""
+        day = "2026-12-%02d" % (number + 1)
+        ids = self.add_correction_session("rule%d" % number, day + " 09:00:00", day + "T10:00:00Z", day + "T10:05:00Z")
+        summary = self.record([{
+            "turn_id": ids[1],
+            "is_correction": True,
+            "new_rule": dict(NEW_RULE, key=None, title="Rule %d" % number, rule_text="Follow rule %d." % number, scope=scope),
+        }])
+        return summary["new_rules"][0]
+
+    def go_live(self, now, ref="abc123"):
+        self.cli("--now", now, "render-instructions", "--target", str(self.instructions))
+        _, lines, _ = self.cli("--now", now, "activate", "--ref", ref)
+        return lines[0]
+
+    def add_correction_session(self, session_id, created, ask_ts, fix_ts):
+        return self.add_session(
+            session_id,
+            created,
+            [("write the parser", "Done. I indented with tabs.", ask_ts), (CORRECTION, "Fixed.", fix_ts)],
+        )
+
+    def cli(self, *args, stdin=None, ok=True):
+        out, err = io.StringIO(), io.StringIO()
+        with patch.object(sys, "stdin", io.StringIO(stdin or "")), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = dream.main(list(args))
+        if ok:
+            self.assertEqual(code, 0, err.getvalue())
+        lines = [json.loads(line) for line in out.getvalue().splitlines() if line.strip()]
+        return code, lines, err.getvalue()
+
+    def scan(self, *args):
+        _, lines, _ = self.cli("scan", *args)
+        pairs = [line for line in lines if line["type"] == "pair"]
+        return pairs, lines[-1]
+
+    def record(self, judgments):
+        _, lines, _ = self.cli("record", stdin=json.dumps({"judgments": judgments}))
+        return lines[0]
+
+    def rule(self, rule_id=1):
+        conn = sqlite3.connect(self.home / "ledger.db")
+        conn.row_factory = sqlite3.Row
+        row = conn.execute("SELECT * FROM rules WHERE id = ?", (rule_id,)).fetchone()
+        conn.close()
+        return row
+
+    def events(self, kind):
+        conn = sqlite3.connect(self.home / "ledger.db")
+        count = conn.execute("SELECT COUNT(*) FROM events WHERE kind = ?", (kind,)).fetchone()[0]
+        conn.close()
+        return count
+
+
+class ScanTest(DreamTestCase):
+    def test_pair_holds_the_previous_assistant_response(self):
+        ids = self.add_correction_session("s1", "2026-12-01 10:00:00", "2026-12-01T10:00:00.000Z", "2026-12-01T10:05:00.000Z")
+        self.cli("init")
+        pairs, batch = self.scan()
+        self.assertEqual([p["turn_id"] for p in pairs], [ids[1]])
+        pair = pairs[0]
+        self.assertEqual(pair["prev_user_message"], "write the parser")
+        self.assertIn("indented with tabs", pair["prev_assistant_response"])
+        self.assertEqual(pair["repository"], "owner/repo")
+        self.assertEqual(pair["timestamp"], "2026-12-01T10:05:00Z")
+        self.assertEqual(batch["watermark_to"], ids[1])
+        self.assertFalse(batch["remaining"])
+
+    def test_previous_turn_is_the_nearest_lower_turn_index(self):
+        conn = sqlite3.connect(self.store_file)
+        conn.execute("INSERT INTO sessions (id) VALUES ('gap')")
+        for index, user, assistant in [(0, "one", "first"), (4, "two", "fifth"), (9, CORRECTION, "x")]:
+            conn.execute(
+                "INSERT INTO turns (session_id, turn_index, user_message, assistant_response, timestamp) "
+                "VALUES ('gap', ?, ?, ?, '2026-12-01 10:00:00')",
+                (index, user, assistant),
+            )
+        conn.commit()
+        conn.close()
+        self.cli("init")
+        pairs, _ = self.scan()
+        self.assertEqual(pairs[0]["prev_assistant_response"], "fifth")
+
+    def test_plain_requests_are_filtered_unless_all_is_set(self):
+        self.add_session("s1", "2026-12-01 10:00:00", [("add a readme", "ok", "2026-12-01T10:00:00Z"), ("now add tests", "ok", "2026-12-01T10:01:00Z")])
+        self.cli("init")
+        pairs, batch = self.scan()
+        self.assertEqual(pairs, [])
+        self.assertEqual((batch["skipped"]["first_turn"], batch["skipped"]["low_score"]), (1, 1))
+        pairs, _ = self.scan("--all")
+        self.assertEqual(len(pairs), 1)
+
+    def test_first_messages_need_a_flag_and_long_messages_score_lower(self):
+        long_report = "Do not stop. " + "The report says all checks passed. " * 30
+        self.add_session("s1", "2026-12-01 10:00:00", [(CORRECTION, "ok", "2026-12-01T10:00:00Z"), (long_report, "ok", "2026-12-01T10:01:00Z")])
+        self.cli("init")
+        pairs, batch = self.scan()
+        self.assertEqual((pairs, batch["skipped"]["first_turn"], batch["skipped"]["low_score"]), ([], 1, 1))
+        pairs, _ = self.scan("--first-turns")
+        self.assertEqual([p["prev_assistant_response"] for p in pairs], [None])
+
+    def test_dream_run_sessions_are_excluded(self):
+        self.add_session(
+            "nightly",
+            "2026-12-01 03:00:00",
+            [("Run the dream skill. [dream-run]", "ok", "2026-12-01T03:00:00Z"), (CORRECTION, "ok", "2026-12-01T03:05:00Z")],
+        )
+        self.add_correction_session("real", "2026-12-01 10:00:00", "2026-12-01T10:00:00Z", "2026-12-01T10:05:00Z")
+        self.cli("init")
+        pairs, batch = self.scan()
+        self.assertEqual([p["session_id"] for p in pairs], ["real"])
+        self.assertEqual(batch["skipped"]["dream_run"], 2)
+
+    def test_automated_and_relayed_messages_are_skipped(self):
+        self.add_session(
+            "s1",
+            "2026-12-01 10:00:00",
+            [
+                ("do the work", "done", "2026-12-01T10:00:00Z"),
+                ("<system_notification>\nnever do this again, stop\n</system_notification>", "ok", "2026-12-01T10:01:00Z"),
+                ("Forwarded user message:\n\n> no, that is wrong\n\nCoordinator instructions:\n\nDo not stop.", "ok", "2026-12-01T10:02:00Z"),
+            ],
+        )
+        self.cli("init")
+        pairs, batch = self.scan()
+        self.assertEqual(pairs, [])
+        self.assertEqual(batch["skipped"]["automated"], 1)
+        self.assertEqual(batch["skipped"]["relayed"], 1)
+
+    def test_init_since_days_handles_both_timestamp_formats(self):
+        self.add_session("old", "2026-11-01 10:00:00", [("a", "b", "2026-11-01 10:00:00"), ("c", "d", "2026-11-01T10:01:00.000Z")])
+        ids = self.add_session("new", "2026-12-10 10:00:00", [("e", "f", "2026-12-10 10:00:00"), ("g", "h", "2026-12-10T10:01:00.000Z")])
+        _, lines, _ = self.cli("--now", "2026-12-12T00:00:00Z", "init", "--since-days", "7")
+        self.assertEqual(lines[0]["watermark"], ids[0] - 1)
+        _, _, error = self.cli("init", ok=False)
+        self.assertIn("already initialized", error)
+
+    def test_session_store_is_never_written(self):
+        self.add_correction_session("s1", "2026-12-01 10:00:00", "2026-12-01T10:00:00Z", "2026-12-01T10:05:00Z")
+        before = hashlib.sha256(self.store_file.read_bytes()).hexdigest()
+        self.cli("init")
+        pairs, batch = self.scan()
+        self.record([{"turn_id": pairs[0]["turn_id"], "is_correction": True, "new_rule": NEW_RULE}])
+        self.cli("commit-watermark", "--id", str(batch["watermark_to"]))
+        self.assertEqual(hashlib.sha256(self.store_file.read_bytes()).hexdigest(), before)
+        with dream.open_store(self.store_file) as store:
+            with self.assertRaises(sqlite3.OperationalError):
+                store.execute("CREATE TABLE x (a)")
+
+
+class RecordTest(DreamTestCase):
+    def test_rerun_is_idempotent_and_failed_commit_loses_nothing(self):
+        self.add_correction_session("s1", "2026-12-01 10:00:00", "2026-12-01T10:00:00Z", "2026-12-01T10:05:00Z")
+        self.cli("init")
+        pairs, batch = self.scan()
+        judgments = [{"turn_id": pairs[0]["turn_id"], "is_correction": True, "new_rule": NEW_RULE}]
+        self.assertEqual(self.record(judgments)["corrections"], 1)
+        # The run stops before commit-watermark. The next scan sees the old watermark
+        # but skips the judged turn, so nothing is judged twice.
+        pairs, batch = self.scan()
+        self.assertEqual(pairs, [])
+        self.assertEqual(batch["skipped"]["already_judged"], 1)
+        summary = self.record(judgments)
+        self.assertEqual((summary["corrections"], summary["skipped_existing"]), (0, 1))
+        self.assertEqual(self.rule()["repeat_count"], 1)
+        _, lines, _ = self.cli("commit-watermark", "--id", str(batch["watermark_to"]))
+        self.assertTrue(lines[0]["advanced"])
+        pairs, batch = self.scan()
+        self.assertEqual((pairs, batch["scanned_turns"]), ([], 0))
+
+    def test_watermark_never_moves_back_or_past_the_store(self):
+        ids = self.add_correction_session("s1", "2026-12-01 10:00:00", "2026-12-01T10:00:00Z", "2026-12-01T10:05:00Z")
+        self.cli("init")
+        self.cli("commit-watermark", "--id", str(ids[1]))
+        _, lines, _ = self.cli("commit-watermark", "--id", str(ids[0]))
+        self.assertFalse(lines[0]["advanced"])
+        self.assertEqual(lines[0]["watermark"], ids[1])
+        code, _, error = self.cli("commit-watermark", "--id", "999", ok=False)
+        self.assertEqual(code, 2)
+        self.assertIn("beyond", error)
+
+    def test_limit_splits_a_run_into_batches(self):
+        for n in range(3):
+            self.add_correction_session("s%d" % n, "2026-12-01 10:00:00", "2026-12-01T10:00:00Z", "2026-12-01T10:05:00Z")
+        self.cli("init")
+        seen = []
+        for _ in range(5):
+            pairs, batch = self.scan("--limit", "2")
+            seen += [p["turn_id"] for p in pairs]
+            self.cli("commit-watermark", "--id", str(batch["watermark_to"]))
+            if not batch["remaining"]:
+                break
+        self.assertEqual(len(seen), 3)
+        self.assertEqual(len(set(seen)), 3)
+
+    def test_duplicates_merge_into_one_rule_with_counts(self):
+        a = self.add_correction_session("s1", "2026-12-01 10:00:00", "2026-12-01T10:00:00Z", "2026-12-01T10:05:00Z")
+        b = self.add_correction_session("s2", "2026-12-02 10:00:00", "2026-12-02T10:00:00Z", "2026-12-02T10:05:00Z")
+        c = self.add_session("s2b", "2026-12-03 10:00:00", [("x", "y", "2026-12-03T10:00:00Z"), (CORRECTION, "z", "2026-12-03T10:05:00Z")])
+        self.cli("init")
+        summary = self.record([
+            {"turn_id": a[1], "is_correction": True, "new_rule": NEW_RULE},
+            {"turn_id": b[1], "is_correction": True, "rule_key": "spaces"},
+            {"turn_id": c[1], "is_correction": True, "new_rule": dict(NEW_RULE, key="again", title="use SPACES not tabs!")},
+            {"turn_id": a[0], "is_correction": False, "reason": "new request"},
+        ])
+        self.assertEqual((summary["corrections"], summary["non_corrections"], summary["new_rules"]), (3, 1, [1]))
+        rule = self.rule()
+        self.assertEqual((rule["repeat_count"], rule["session_count"]), (3, 3))
+        self.assertEqual((rule["first_seen"], rule["last_seen"]), ("2026-12-01T10:05:00Z", "2026-12-03T10:05:00Z"))
+
+    def test_merge_command_moves_corrections_and_follows_the_chain(self):
+        a = self.add_correction_session("s1", "2026-12-01 10:00:00", "2026-12-01T10:00:00Z", "2026-12-01T10:05:00Z")
+        b = self.add_correction_session("s2", "2026-12-02 10:00:00", "2026-12-02T10:00:00Z", "2026-12-02T10:05:00Z")
+        self.cli("init")
+        self.record([
+            {"turn_id": a[1], "is_correction": True, "new_rule": NEW_RULE},
+            {"turn_id": b[1], "is_correction": True, "new_rule": dict(NEW_RULE, title="Indent with spaces only")},
+        ])
+        self.assertEqual(self.rule(2)["repeat_count"], 1)
+        self.cli("merge", "--from-id", "2", "--into-id", "1")
+        self.assertEqual((self.rule(1)["repeat_count"], self.rule(1)["session_count"]), (2, 2))
+        self.assertEqual((self.rule(2)["status"], self.rule(2)["merged_into"]), ("merged", 1))
+        _, lines, _ = self.cli("rules", "--compact")
+        self.assertEqual([r["id"] for r in lines], [1])
+
+    def test_a_bad_item_rolls_back_the_whole_batch(self):
+        ids = self.add_correction_session("s1", "2026-12-01 10:00:00", "2026-12-01T10:00:00Z", "2026-12-01T10:05:00Z")
+        self.cli("init")
+        bad = dict(NEW_RULE, rule_text="x" * 300)
+        code, _, error = self.cli(
+            "record",
+            stdin=json.dumps([
+                {"turn_id": ids[0], "is_correction": False},
+                {"turn_id": ids[1], "is_correction": True, "new_rule": bad},
+            ]),
+            ok=False,
+        )
+        self.assertEqual(code, 2)
+        self.assertIn("rule_text", error)
+        _, lines, _ = self.cli("status")
+        self.assertEqual((lines[0]["judged_turns"], lines[0]["corrections"]), (0, 0))
+
+
+class StatusFlowTest(DreamTestCase):
+    def seed_ready_rule(self):
+        ids = []
+        for n, day in enumerate(("01", "02", "03")):
+            ids.append(self.add_correction_session("seed%d" % n, "2026-12-%s 09:00:00" % day, "2026-12-%sT10:00:00Z" % day, "2026-12-%sT10:05:00Z" % day))
+        self.cli("init")
+        self.record(
+            [{"turn_id": ids[0][1], "is_correction": True, "new_rule": NEW_RULE}]
+            + [{"turn_id": i[1], "is_correction": True, "rule_key": "spaces"} for i in ids[1:]]
+        )
+        self.cli("--now", "2026-12-04T00:00:00Z", "score")
+
+    def recur(self, session_id, created, fix_ts):
+        ids = self.add_session(session_id, created, [("again", "tabs", fix_ts), (CORRECTION, "ok", fix_ts)])
+        self.record([{"turn_id": ids[1], "is_correction": True, "rule_id": 1}])
+        self.cli("commit-watermark", "--id", str(ids[1]))
+
+    def test_candidate_becomes_ready_after_three_corrections_in_two_sessions(self):
+        a = self.add_correction_session("s1", "2026-12-01 09:00:00", "2026-12-01T10:00:00Z", "2026-12-01T10:05:00Z")
+        b = self.add_correction_session("s2", "2026-12-02 09:00:00", "2026-12-02T10:00:00Z", "2026-12-02T10:05:00Z")
+        self.cli("init")
+        self.record([
+            {"turn_id": a[1], "is_correction": True, "new_rule": NEW_RULE},
+            {"turn_id": b[1], "is_correction": True, "rule_key": "spaces"},
+        ])
+        _, lines, _ = self.cli("score")
+        self.assertEqual(lines[0]["changes"], [])
+        self.assertEqual(self.rule()["status"], "candidate")
+        third = self.add_turn("s2", 5, CORRECTION, "x", "2026-12-02T11:00:00Z")
+        self.record([{"turn_id": third, "is_correction": True, "rule_id": 1}])
+        _, lines, _ = self.cli("--now", "2026-12-04T00:00:00Z", "score")
+        self.assertEqual([(c["from"], c["to"]) for c in lines[0]["changes"]], [("candidate", "ready")])
+        _, lines, _ = self.cli("score")
+        self.assertEqual(lines[0]["changes"], [])
+        self.assertEqual(self.events("ready"), 1)
+
+    def test_full_cycle_ready_active_weak_strengthened_healed_and_regressed(self):
+        self.seed_ready_rule()
+        self.assertEqual(self.rule()["status"], "ready")
+        _, lines, _ = self.cli("--now", "2026-12-04T12:00:00Z", "promote", "--rule-id", "1", "--via", "instructions")
+        self.assertEqual((lines[0]["status"], lines[0]["active_since"]), ("queued", None))
+        self.assertEqual(self.go_live("2026-12-05T00:00:00Z")["activated"], [1])
+        self.assertEqual((self.rule()["status"], self.rule()["active_since"]), ("active", "2026-12-05T00:00:00Z"))
+
+        # A long session that started before activation never saw the rule.
+        self.add_session("old-long", "2026-12-04 08:00:00", [("a", "b", "2026-12-06T10:00:00Z"), (CORRECTION, "c", "2026-12-06T10:05:00Z")])
+        conn = sqlite3.connect(self.store_file)
+        old_turn = conn.execute("SELECT MAX(id) FROM turns").fetchone()[0]
+        conn.close()
+        self.record([{"turn_id": old_turn, "is_correction": True, "rule_id": 1}])
+        self.cli("commit-watermark", "--id", str(old_turn))
+        _, lines, _ = self.cli("--now", "2026-12-07T00:00:00Z", "score")
+        self.assertEqual(lines[0]["changes"], [])
+        self.assertEqual((self.rule()["status"], self.rule()["recurrences"], self.rule()["repeat_count"]), ("active", 0, 4))
+
+        # A session that started after activation did see the rule. This is a recurrence.
+        self.recur("new1", "2026-12-07 09:00:00", "2026-12-08T10:00:00Z")
+        _, lines, _ = self.cli("--now", "2026-12-09T00:00:00Z", "score")
+        self.assertEqual([(c["from"], c["to"]) for c in lines[0]["changes"]], [("active", "weak")])
+        self.assertEqual((self.rule()["status"], self.rule()["recurrences"], self.rule()["weak_count"]), ("weak", 1, 1))
+
+        # A stronger rewrite resets the baseline.
+        _, lines, _ = self.cli(
+            "--now", "2026-12-09T12:00:00Z", "strengthen", "--rule-id", "1",
+            "--rule-text", "Always indent with spaces. Never write a tab character, even in Makefiles.", "--via", "instructions",
+        )
+        self.assertEqual((lines[0]["status"], lines[0]["revision"], lines[0]["active_since"]), ("queued", 2, None))
+        self.cli("--now", "2026-12-09T13:00:00Z", "score")
+        self.assertEqual(self.rule()["status"], "queued")
+        self.go_live("2026-12-10T00:00:00Z", ref="def456")
+        self.cli("--now", "2026-12-10T00:00:00Z", "score")
+        self.assertEqual((self.rule()["status"], self.rule()["recurrences"]), ("active", 0))
+
+        # No recurrence for 14 days, and the scan covers the whole window.
+        conn = sqlite3.connect(self.store_file)
+        conn.execute("INSERT INTO sessions (id, created_at) VALUES ('quiet', '2026-12-24 09:00:00')")
+        conn.commit()
+        conn.close()
+        quiet = self.add_turn("quiet", 0, "add a test", "ok", "2026-12-24T10:00:00Z")
+        self.cli("commit-watermark", "--id", str(quiet))
+        _, lines, _ = self.cli("--now", "2026-12-24T11:00:00Z", "score")
+        self.assertEqual([(c["from"], c["to"]) for c in lines[0]["changes"]], [("active", "healed")])
+        self.assertIsNotNone(self.rule()["healed_at"])
+
+        # The same correction returns after the rule healed. The rule is weak again.
+        self.recur("late", "2026-12-25 09:00:00", "2026-12-26T10:00:00Z")
+        _, lines, _ = self.cli("--now", "2026-12-27T00:00:00Z", "score")
+        self.assertEqual([(c["from"], c["to"]) for c in lines[0]["changes"]], [("healed", "weak")])
+        self.assertEqual((self.events("weak"), self.events("healed"), self.events("strengthened")), (2, 1, 1))
+
+    def test_rule_does_not_heal_before_the_scan_covers_the_window(self):
+        self.seed_ready_rule()
+        self.cli("--now", "2026-12-04T12:00:00Z", "promote", "--rule-id", "1", "--via", "instructions")
+        self.go_live("2026-12-05T00:00:00Z")
+        self.cli("--now", "2026-12-30T00:00:00Z", "score")
+        self.assertEqual(self.rule()["status"], "active")
+        _, lines, _ = self.cli("--now", "2026-12-30T00:00:00Z", "score", "--heal-days", "1")
+        self.assertEqual(lines[0]["changes"], [])
+
+    def test_proposals_are_not_measured_until_applied(self):
+        self.seed_ready_rule()
+        conn = sqlite3.connect(self.home / "ledger.db")
+        conn.execute("UPDATE rules SET scope = 'owner/repo' WHERE id = 1")
+        conn.commit()
+        conn.close()
+        code, _, error = self.cli("promote", "--rule-id", "1", "--via", "instructions", ok=False)
+        self.assertEqual(code, 2)
+        self.assertIn("user scope", error)
+        _, lines, _ = self.cli("--now", "2026-12-05T00:00:00Z", "promote", "--rule-id", "1", "--via", "proposal", "--ref", "AGENTS.md")
+        self.assertEqual((lines[0]["status"], lines[0]["active_since"]), ("proposed", None))
+        self.recur("new1", "2026-12-07 09:00:00", "2026-12-08T10:00:00Z")
+        self.cli("--now", "2026-12-09T00:00:00Z", "score")
+        self.assertEqual(self.rule()["status"], "proposed")
+        _, lines, _ = self.cli("--now", "2026-12-10T00:00:00Z", "promote", "--rule-id", "1", "--via", "manual", "--ref", "merged PR")
+        self.assertEqual((lines[0]["status"], lines[0]["active_since"]), ("active", "2026-12-10T00:00:00Z"))
+
+    def test_candidates_need_force_to_promote(self):
+        a = self.add_correction_session("s1", "2026-12-01 09:00:00", "2026-12-01T10:00:00Z", "2026-12-01T10:05:00Z")
+        self.cli("init")
+        self.record([{"turn_id": a[1], "is_correction": True, "new_rule": NEW_RULE}])
+        code, _, error = self.cli("promote", "--rule-id", "1", "--via", "instructions", ok=False)
+        self.assertEqual(code, 2)
+        self.assertIn("--force", error)
+        self.cli("promote", "--rule-id", "1", "--via", "instructions", "--force")
+        self.assertEqual(self.rule()["status"], "queued")
+
+
+class RenderTest(DreamTestCase):
+    def render(self, *extra, ok=True):
+        return self.cli("--now", "2026-12-16T12:00:00Z", "render-instructions", "--target", str(self.instructions), *extra, ok=ok)
+
+    def queue(self, rule_id):
+        self.cli("promote", "--rule-id", str(rule_id), "--via", "instructions", "--force")
+
+    def test_render_rewrites_only_the_block_and_is_stable(self):
+        before = self.instructions.read_text()
+        self.assertEqual(self.render()[1][0]["changed"], True)  # the empty block gets its intro line
+        empty = self.instructions.read_text()
+        self.assertIn("No learned rules yet.", empty)
+        self.assertEqual(self.render()[1][0]["changed"], False)
+        rule_id = self.add_rule(1)
+        self.queue(rule_id)
+        result = self.render()[1][0]
+        text = self.instructions.read_text()
+        head, tail = before.split(dream.BLOCK_START)[0], before.split(dream.BLOCK_END)[1]
+        self.assertTrue(text.startswith(head + dream.BLOCK_START))
+        self.assertTrue(text.endswith(dream.BLOCK_END + tail))
+        self.assertIn("- Follow rule 1.", text)
+        self.assertNotIn("No learned rules yet.", text)
+        self.assertEqual(result["rendered"], [rule_id])
+        self.assertTrue(result["commit_message"].startswith("dream: update learned corrections (2026-12-16)\n"))
+        self.assertIn("- add #1 Rule 1: Follow rule 1.", result["commit_message"])
+        self.assertEqual(self.render()[1][0]["changed"], False)
+
+    def test_bad_markers_fail_and_leave_the_file_alone(self):
+        cases = {
+            "missing": "# Title\nno markers\n",
+            "duplicated": INSTRUCTIONS + dream.BLOCK_START + "\n" + dream.BLOCK_END + "\n",
+            "reversed": dream.BLOCK_END + "\n" + dream.BLOCK_START + "\n",
+            "only start": dream.BLOCK_START + "\n",
+        }
+        for name, content in cases.items():
+            with self.subTest(name):
+                self.instructions.write_text(content)
+                code, _, error = self.render(ok=False)
+                self.assertEqual(code, 2)
+                self.assertIn("marker", error)
+                self.assertEqual(self.instructions.read_text(), content)
+
+    def test_only_user_scope_rules_are_rendered(self):
+        repo_rule = self.add_rule(1, scope="owner/repo")
+        code, _, error = self.cli("promote", "--rule-id", str(repo_rule), "--via", "instructions", "--force", ok=False)
+        self.assertEqual(code, 2)
+        self.cli("promote", "--rule-id", str(repo_rule), "--via", "proposal", "--force")
+        self.assertEqual(self.render()[1][0]["rendered"], [])
+        self.assertNotIn("Follow rule 1.", self.instructions.read_text())
+
+    def test_cap_keeps_extra_rules_out_of_the_file_and_the_clock(self):
+        ids = [self.add_rule(n) for n in (1, 2, 3)]
+        for rule_id in ids:
+            self.queue(rule_id)
+        result = self.render("--cap", "2")[1][0]
+        self.assertEqual(result["rendered"], ids[:2])
+        self.assertEqual([r["id"] for r in result["overflow"]], [ids[2]])
+        self.assertNotIn("Follow rule 3.", self.instructions.read_text())
+        _, lines, _ = self.cli("--now", "2026-12-16T13:00:00Z", "activate", "--ref", "abc123")
+        self.assertEqual(lines[0]["activated"], ids[:2])
+        self.assertEqual(self.rule(ids[2])["status"], "queued")
+        _, lines, _ = self.cli("--now", "2026-12-16T14:00:00Z", "report")
+        self.assertIn("Over the instructions cap", Path(lines[0]["report"]).read_text())
+
+    def test_dry_run_changes_neither_file_nor_ledger(self):
+        rule_id = self.add_rule(1)
+        self.queue(rule_id)
+        before = self.instructions.read_text()
+        result = self.render("--dry-run")[1][0]
+        self.assertEqual((result["changed"], result["rendered"]), (True, [rule_id]))
+        self.assertEqual(self.instructions.read_text(), before)
+        code, _, error = self.cli("activate", "--ref", "abc123", ok=False)
+        self.assertEqual(code, 2)
+        self.assertIn("Nothing is pending", error)
+
+    def test_retired_rule_leaves_the_block(self):
+        rule_id = self.add_rule(1)
+        self.queue(rule_id)
+        self.render()
+        self.go_live("2026-12-16T13:00:00Z")
+        self.cli("retire", "--rule-id", str(rule_id), "--reason", "wrong")
+        result = self.render()[1][0]
+        self.assertEqual([item["rule_id"] for item in result["removed"]], [rule_id])
+        self.assertIn("- remove #1 Rule 1: Follow rule 1.", result["commit_message"])
+        self.assertNotIn("Follow rule 1.", self.instructions.read_text())
+
+    def test_activate_skips_a_rule_reworded_after_the_render(self):
+        rule_id = self.add_rule(1)
+        self.queue(rule_id)
+        self.render()
+        self.cli("strengthen", "--rule-id", str(rule_id), "--rule-text", "Follow rule 1 always.", "--via", "instructions")
+        _, lines, _ = self.cli("activate", "--ref", "abc123")
+        self.assertEqual(lines[0]["activated"], [])
+        self.assertEqual(self.rule(rule_id)["status"], "queued")
+
+
+class ReportTest(DreamTestCase):
+    def test_report_lists_pending_weak_and_heal_rate(self):
+        ids = []
+        for n, day in enumerate(("01", "02", "03")):
+            ids.append(self.add_correction_session("r%d" % n, "2026-12-%s 09:00:00" % day, "2026-12-%sT10:00:00Z" % day, "2026-12-%sT10:05:00Z" % day))
+        self.cli("init")
+        self.record(
+            [{"turn_id": ids[0][1], "is_correction": True, "new_rule": NEW_RULE}]
+            + [{"turn_id": i[1], "is_correction": True, "rule_key": "spaces"} for i in ids[1:]]
+        )
+        self.cli("--now", "2026-12-04T00:00:00Z", "score")
+        _, lines, _ = self.cli("--now", "2026-12-04T01:00:00Z", "report", "--note", "store_memory was not available.")
+        report = Path(lines[0]["report"]).read_text()
+        rules = Path(lines[0]["rules"]).read_text()
+        self.assertIn("Ready to promote", report)
+        self.assertIn("store_memory was not available.", report)
+        self.assertIn("Heal rate: not known yet", report)
+        self.assertIn("## Pending promotion", rules)
+        self.assertIn("Indent code with spaces. Never use tab characters.", rules)
+
+
+if __name__ == "__main__":
+    unittest.main()

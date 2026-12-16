@@ -75,6 +75,12 @@ workflow, tool choice, git habits. Choose `owner/repo` when the rule names
 files, tools, or conventions that exist only in one repository. Use the
 `repository` field of the pair.
 
+A null `repository` does not mean `user` scope. A coordinator chat has no
+repository, but its child sessions work in one. When `repository` is null,
+find the repository in the user words, the previous agent response, and the
+session summary. Words such as "this repo" point to a repository. Use
+`user` scope only when no single repository is the target.
+
 Write `rule_text` as an instruction to the agent:
 
 - Start with a verb. Say when it applies. Say what to do, not only what to avoid.

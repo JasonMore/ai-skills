@@ -124,14 +124,19 @@ SIGNALS = [
 SIGNAL_RES = [(re.compile(p, re.I), w, label) for p, w, label in SIGNALS]
 LONG_MESSAGE = 3000
 MEDIUM_MESSAGE = 600
+# Pairs with no keyword signal are cheap to judge, so keep their text short.
+LOW_SCORE_MAX_CHARS = 800
 
 BLOCK_RES = [
     re.compile(r"<skill-context\b.*?</skill-context>", re.S),
     re.compile(r"<system_notification>.*?</system_notification>", re.S),
+    re.compile(r"<canvas-context>.*?</canvas-context>", re.S),
 ]
 AUTOMATED_RES = [
     re.compile(r'^Session ".*" finished processing\.?$', re.S),
     re.compile(r"^Child session needs your input\.?$"),
+    re.compile(r'^Session ".*" is waiting for you\b.*$', re.S),
+    re.compile(r'^Session ".*" is waiting for plan approval\.?$', re.S),
 ]
 # A coordinator session relays the user's own words into child sessions. The
 # original message is already in the coordinator session, so skip the copy.
@@ -398,6 +403,8 @@ def do_scan(ledger, store, limit, min_score, max_chars, first_turns=False):
             if len(pairs) >= limit:
                 finished = True
                 break
+    # The keyword score only orders the pairs. It never removes one.
+    pairs.sort(key=lambda pair: (-pair["score"], pair["turn_id"]))
     remaining = (
         store.execute("SELECT 1 FROM turns WHERE id > ? LIMIT 1", (cursor,)).fetchone() is not None
     )
@@ -421,6 +428,8 @@ def build_pair(store, row, text, score, labels, previous, session_cache, max_cha
         ).fetchone()
         session_cache[session_id] = (info["repository"], info["summary"]) if info else (None, None)
     repository, summary = session_cache[session_id]
+    if score < 1:
+        max_chars = min(max_chars, LOW_SCORE_MAX_CHARS)
     return {
         "type": "pair",
         "turn_id": row["id"],
@@ -439,14 +448,25 @@ def build_pair(store, row, text, score, labels, previous, session_cache, max_cha
     }
 
 
-def do_commit_watermark(ledger, store, now, new_id):
+def do_commit_watermark(ledger, store, now, new_id, rewind=False):
     current = require_watermark(ledger)
     max_id = store.execute("SELECT COALESCE(MAX(id), 0) FROM turns").fetchone()[0]
-    if new_id > max_id:
-        raise DreamError("Turn id %d is beyond the newest turn id %d." % (new_id, max_id))
+    if new_id < 0 or new_id > max_id:
+        raise DreamError("Turn id %d is outside 0 to the newest turn id %d." % (new_id, max_id))
+    row = store.execute("SELECT timestamp FROM turns WHERE id = ?", (new_id,)).fetchone()
+    if new_id < current and rewind:
+        # Judged turns stay judged, so a rewind only brings back turns with no judgment.
+        # The scan coverage claim moves back too. A rule cannot heal on turns that were not fully judged.
+        with transaction(ledger):
+            set_meta(ledger, "watermark", new_id)
+            if row:
+                set_meta(ledger, "scanned_through", norm_ts(row["timestamp"]) or now)
+            else:
+                delete_meta(ledger, "scanned_through")
+            log_event(ledger, now, None, "rewind", "watermark %d to %d" % (current, new_id))
+        return {"watermark": new_id, "advanced": False, "rewound": True, "from": current}
     if new_id <= current:
         return {"watermark": current, "advanced": False}
-    row = store.execute("SELECT timestamp FROM turns WHERE id = ?", (new_id,)).fetchone()
     with transaction(ledger):
         set_meta(ledger, "watermark", new_id)
         set_meta(ledger, "last_scan_at", now)
@@ -1060,8 +1080,8 @@ def build_parser():
 
     p = sub.add_parser("scan", parents=[common], help="Emit JSON lines of new pairs.")
     p.add_argument("--limit", type=int, default=40)
-    p.add_argument("--min-score", type=int, default=1)
-    p.add_argument("--all", action="store_true", help="Skip the keyword filter.")
+    p.add_argument("--min-score", type=int, default=0, help="Hide pairs below this keyword score. The default keeps every pair.")
+    p.add_argument("--all", action="store_true", help="Same as --min-score 0. Kept for old prompts.")
     p.add_argument("--first-turns", action="store_true", help="Also emit the first message of each session.")
     p.add_argument("--max-chars", type=int, default=1500)
 
@@ -1077,6 +1097,7 @@ def build_parser():
 
     p = sub.add_parser("commit-watermark", parents=[common], help="Advance the watermark.")
     p.add_argument("--id", type=int, required=True)
+    p.add_argument("--rewind", action="store_true", help="Allow a lower id, to judge old turns again.")
 
     p = sub.add_parser("score", parents=[common], help="Recompute counts and statuses.")
     p.add_argument("--ready-repeats", type=int, default=READY_MIN_REPEATS)
@@ -1135,7 +1156,7 @@ def run(args) -> int:
                         emit(pair)
                     emit(batch)
                 elif command == "commit-watermark":
-                    emit(do_commit_watermark(ledger, store, now, args.id))
+                    emit(do_commit_watermark(ledger, store, now, args.id, args.rewind))
                 else:
                     emit(do_record(ledger, store, now, json.load(sys.stdin)))
         elif command == "rules":

@@ -194,22 +194,40 @@ class ScanTest(DreamTestCase):
         pairs, _ = self.scan()
         self.assertEqual(pairs[0]["prev_assistant_response"], "fifth")
 
-    def test_plain_requests_are_filtered_unless_all_is_set(self):
-        self.add_session("s1", "2026-12-01 10:00:00", [("add a readme", "ok", "2026-12-01T10:00:00Z"), ("now add tests", "ok", "2026-12-01T10:01:00Z")])
+    def test_correction_with_no_keywords_is_emitted_by_the_nightly_scan(self):
+        words = "all my work content is included and not private. my laptop and data are protected."
+        ids = self.add_session(
+            "s1",
+            "2026-12-01 10:00:00",
+            [("start with idea 2", "Note: keep this local and out of your repos because it may be private.", "2026-12-01T10:00:00Z"),
+             (words, "ok", "2026-12-01T10:01:00Z")],
+        )
         self.cli("init")
         pairs, batch = self.scan()
-        self.assertEqual(pairs, [])
-        self.assertEqual((batch["skipped"]["first_turn"], batch["skipped"]["low_score"]), (1, 1))
-        pairs, _ = self.scan("--all")
-        self.assertEqual(len(pairs), 1)
+        self.assertEqual([p["turn_id"] for p in pairs], [ids[1]])
+        self.assertEqual((pairs[0]["score"], pairs[0]["signals"]), (0, []))
+        self.assertIn("may be private", pairs[0]["prev_assistant_response"])
+        self.assertEqual(batch["skipped"]["first_turn"], 1)
+        pairs, batch = self.scan("--min-score", "1")
+        self.assertEqual((pairs, batch["skipped"]["low_score"]), ([], 1))
+
+    def test_pairs_come_out_best_score_first_and_quiet_pairs_stay_short(self):
+        quiet = self.add_session("quiet", "2026-12-01 10:00:00", [("a", "b", "2026-12-01T10:00:00Z"), ("x" * 3000, "c" * 3000, "2026-12-01T10:01:00Z")])
+        loud = self.add_correction_session("loud", "2026-12-02 10:00:00", "2026-12-02T10:00:00Z", "2026-12-02T10:05:00Z")
+        self.cli("init")
+        pairs, batch = self.scan()
+        self.assertEqual([p["turn_id"] for p in pairs], [loud[1], quiet[1]])
+        self.assertGreater(pairs[0]["score"], pairs[1]["score"])
+        self.assertLess(len(pairs[1]["user_message"]) + len(pairs[1]["prev_assistant_response"]), 1700)
+        self.assertEqual(batch["watermark_to"], loud[1])
 
     def test_first_messages_need_a_flag_and_long_messages_score_lower(self):
         long_report = "Do not stop. " + "The report says all checks passed. " * 30
         self.add_session("s1", "2026-12-01 10:00:00", [(CORRECTION, "ok", "2026-12-01T10:00:00Z"), (long_report, "ok", "2026-12-01T10:01:00Z")])
         self.cli("init")
-        pairs, batch = self.scan()
+        pairs, batch = self.scan("--min-score", "1")
         self.assertEqual((pairs, batch["skipped"]["first_turn"], batch["skipped"]["low_score"]), ([], 1, 1))
-        pairs, _ = self.scan("--first-turns")
+        pairs, _ = self.scan("--first-turns", "--min-score", "1")
         self.assertEqual([p["prev_assistant_response"] for p in pairs], [None])
 
     def test_dream_run_sessions_are_excluded(self):
@@ -232,12 +250,14 @@ class ScanTest(DreamTestCase):
                 ("do the work", "done", "2026-12-01T10:00:00Z"),
                 ("<system_notification>\nnever do this again, stop\n</system_notification>", "ok", "2026-12-01T10:01:00Z"),
                 ("Forwarded user message:\n\n> no, that is wrong\n\nCoordinator instructions:\n\nDo not stop.", "ok", "2026-12-01T10:02:00Z"),
+                ('<canvas-context>\n- name="terminal"\n</canvas-context>', "ok", "2026-12-01T10:03:00Z"),
+                ('Session "Build it" is waiting for you to decide whether to trust its repository.', "ok", "2026-12-01T10:04:00Z"),
             ],
         )
         self.cli("init")
         pairs, batch = self.scan()
         self.assertEqual(pairs, [])
-        self.assertEqual(batch["skipped"]["automated"], 1)
+        self.assertEqual(batch["skipped"]["automated"], 3)
         self.assertEqual(batch["skipped"]["relayed"], 1)
 
     def test_init_since_days_handles_both_timestamp_formats(self):
@@ -290,7 +310,36 @@ class RecordTest(DreamTestCase):
         self.assertEqual(lines[0]["watermark"], ids[1])
         code, _, error = self.cli("commit-watermark", "--id", "999", ok=False)
         self.assertEqual(code, 2)
-        self.assertIn("beyond", error)
+        self.assertIn("outside", error)
+
+    def test_rewind_judges_only_turns_with_no_judgment(self):
+        a = self.add_correction_session("s1", "2026-12-01 10:00:00", "2026-12-01T10:00:00Z", "2026-12-01T10:05:00Z")
+        b = self.add_session("s2", "2026-12-02 10:00:00", [("one", "two", "2026-12-02T10:00:00Z"), ("fine, thanks", "ok", "2026-12-02T10:05:00Z")])
+        self.cli("init")
+        pairs, batch = self.scan("--min-score", "1")
+        self.assertEqual([p["turn_id"] for p in pairs], [a[1]])
+        self.record([{"turn_id": a[1], "is_correction": True, "new_rule": NEW_RULE}])
+        self.cli("commit-watermark", "--id", str(batch["watermark_to"]))
+        self.assertEqual(self.scan()[1]["scanned_turns"], 0)
+        # Without --rewind a lower id changes nothing.
+        _, lines, _ = self.cli("commit-watermark", "--id", "0")
+        self.assertFalse(lines[0]["advanced"])
+        self.assertEqual(self.scan()[1]["scanned_turns"], 0)
+        # With --rewind the old turns come back. Judged turns stay skipped.
+        _, lines, _ = self.cli("commit-watermark", "--id", "0", "--rewind")
+        self.assertEqual((lines[0]["rewound"], lines[0]["watermark"]), (True, 0))
+        _, status, _ = self.cli("status")
+        self.assertIsNone(status[0]["scanned_through"])
+        pairs, batch = self.scan()
+        self.assertEqual([p["turn_id"] for p in pairs], [b[1]])
+        self.assertEqual(batch["skipped"]["already_judged"], 1)
+        self.assertEqual(self.events("rewind"), 1)
+        self.record([{"turn_id": b[1], "is_correction": False, "reason": "thanks"}])
+        self.cli("commit-watermark", "--id", str(batch["watermark_to"]))
+        self.assertEqual(self.scan()[1]["scanned_turns"], 0)
+        _, status, _ = self.cli("status")
+        self.assertEqual(status[0]["scanned_through"], "2026-12-02T10:05:00Z")
+        self.assertEqual(self.rule()["repeat_count"], 1)
 
     def test_limit_splits_a_run_into_batches(self):
         for n in range(3):

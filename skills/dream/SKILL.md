@@ -38,11 +38,11 @@ The script opens `~/.copilot/session-store.db` read-only. It never writes there.
 | Command | Use |
 |---|---|
 | `init [--since-days N]` | Set the first watermark. Run once. |
-| `scan [--limit N] [--all] [--first-turns]` | Print new pairs as JSON lines. Read only. |
+| `scan [--limit N] [--first-turns]` | Print new pairs as JSON lines, best score first. Read only. |
 | `rules [--status a,b] [--compact]` | List rules for duplicate matching. |
 | `show --rule-id N` | One rule with its corrections and events. |
 | `record` | Store judgments from stdin. Safe to run twice. |
-| `commit-watermark --id N` | Move the watermark after `record` works. |
+| `commit-watermark --id N [--rewind]` | Move the watermark after `record` works. `--rewind` allows a lower id. |
 | `score` | Update counts. Move rules through the status flow. |
 | `promote --rule-id N --via V` | `instructions`, `proposal`, or `manual`. |
 | `strengthen --rule-id N --rule-text T --via V` | Rewrite a weak rule. |
@@ -65,7 +65,9 @@ session that has this marker, so the nightly run never learns from itself.
    2. Run `$DREAM rules --compact` to see the current rules.
    3. Judge every pair. Follow [judging](references/judging.md). A pair is a
       correction only when the user says an earlier agent action was wrong,
-      unwanted, or against a known preference.
+      unwanted, or against a known preference. The keyword score only sorts the
+      pairs. Never skip a pair because its score is 0. Many real corrections
+      have no keyword. Quiet pairs have short text, so they are cheap to judge.
    4. Send all judgments to `$DREAM record` on stdin. Include the non-corrections.
       Then the next run does not judge them again.
    5. Run `$DREAM commit-watermark --id <watermark_to>`. Do this only after
@@ -133,7 +135,8 @@ not count against the rule.
   `rule_text`. The dotfiles repository may be public.
 - Do not edit the instructions file by hand. Use `render-instructions`.
 - Do not delete or edit `ledger.db` with SQL. Use the commands.
-- A first run with `--all` is allowed for a deep pass. It skips the keyword filter.
+- To judge old turns again, run `commit-watermark --id N --rewind`. Turns that
+  already have a judgment stay skipped, so nothing counts twice.
 
 ## Check your work
 

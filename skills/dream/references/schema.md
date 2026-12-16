@@ -27,7 +27,9 @@ the number of distinct sessions. `score` and `record` recompute both.
 ## Watermark
 
 The watermark is a turn id in the session store. `scan` reads turns above it.
-`commit-watermark` moves it up. It never moves down. `record` stores judgments
+`commit-watermark` moves it up. It moves down only with `--rewind`. A rewind
+logs a `rewind` event and moves `scanned_through` back, so no rule heals on
+turns that were not fully judged. Judged turns stay judged. `record` stores judgments
 before the watermark moves, and `scan` skips judged turns. So a run that fails
 in the middle loses nothing and counts nothing twice.
 

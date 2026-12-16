@@ -11,13 +11,14 @@
 | `prev_assistant_response` | What the agent did just before. `null` for the first turn. |
 | `prev_user_message` | What the user asked just before. |
 | `repository` | The repository of the session. Use it for repository scope. |
-| `score`, `signals` | A cheap keyword score. It is not a judgment. |
+| `score`, `signals` | A cheap keyword score. It only sorts the pairs. A score of 0 does not mean "not a correction". |
 
 The scan already skips empty text, system notices, relayed coordinator
 messages, already judged turns, and sessions with `[dream-run]`. It also skips
 the first message of each session. That message cannot correct an earlier turn.
 It is a kickoff or an automation prompt. Use `scan --first-turns` to see them.
 Long messages get a lower score, because a real correction is usually short.
+The score never hides a pair. Pairs with no keyword signal are shorter, so they cost less to read.
 
 ## Decide: correction or not
 
@@ -31,6 +32,7 @@ A correction needs two things:
 |---|---|
 | "no, I said use spaces" after the agent used tabs | Correction |
 | "undo it, that only works on this computer" | Correction |
+| "all my work content is included and not private" after the agent added a privacy caveat | Correction. It has no keyword, and it fixes an unwanted caveat. |
 | "why are you driving the canvas directly vs use the cli?" | Correction. It is a question, but it names a better way. |
 | "now add tests" | Not a correction. It is a new request. |
 | "do it", "sure merge it" | Not a correction. It is approval. |

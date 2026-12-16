@@ -79,6 +79,13 @@ class SkillStructureTest(unittest.TestCase):
         self.assertNotIn("store_memory", text)
         self.assertNotIn("--force-with-lease", text)
 
+    def test_skill_tells_the_agent_to_judge_every_pair(self):
+        text = SKILL_FILE.read_text()
+        self.assertIn("Judge every pair", text)
+        self.assertIn("Never skip a pair because its score is 0", text)
+        self.assertNotIn("scan --all", text)
+        self.assertEqual(dream.build_parser().parse_args(["scan"]).min_score, 0)
+
     def test_documented_markers_match_the_script(self):
         text = (SKILL_DIR / "references" / "schema.md").read_text()
         self.assertIn(dream.BLOCK_START, text)

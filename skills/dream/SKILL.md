@@ -3,20 +3,20 @@ name: dream
 description: >
   Nightly learning loop for Copilot corrections. Reads the local Copilot session
   store, records every time the user corrected the agent in a SQLite ledger at
-  ~/.copilot/dream/ledger.db, merges duplicates, promotes rules that repeat into
-  the managed block of the dotfiles Copilot instructions file, and measures
-  whether each rule works. Use when the prompt contains [dream-run], or when the
-  user asks to run dream, review corrections, check learned rules, or see the
-  Dream report or dashboard.
+  ~/.copilot/dream/ledger.db, merges duplicates, queues user rules after review,
+  writes approved rules to dotfiles, and measures whether each rule works. Use
+  when the prompt contains [dream-run], or when the user asks to run dream,
+  review rules, check learned rules, or see the report or dashboard.
 ---
 
 # Dream
 
 Dream learns from corrections. A correction is a time the user told the agent
 that it was wrong. The ledger keeps each correction and links it to a rule.
-When a rule repeats, dream promotes it to the user's instructions file. Then
-dream checks if the correction comes back. If it does not, the rule works.
-If it does, the rule is weak and dream writes a stronger one.
+When a rule repeats, dream marks it ready. The user must promote user rules.
+Dream checks if a live rule prevents the correction. If it does not, the rule
+heals. If it fails once, dream writes a stronger rule. If it fails twice, the
+user must review it.
 
 Read these files before the first run:
 
@@ -49,10 +49,11 @@ The script opens `~/.copilot/session-store.db` read-only. It never writes there.
 | `render-instructions --target FILE` | Rewrite the dream block in the file. |
 | `activate --ref SHA` | Start the clock for pushed rules. |
 | `merge --from-id A --into-id B` | Merge a duplicate rule. |
+| `unmerge --merge-id N` | Undo a merge and restore its corrections. |
 | `retire --rule-id N` | Stop tracking a rule. |
 | `report [--note T]` | Write `report.md` and `rules.md`. |
 | `status` | Show the watermark and counts. |
-| `dashboard` | Read rules, corrections, and self-healing results as JSON. |
+| `dashboard` | Read rules, corrections, events, pending work, and measures as JSON. |
 
 ## Local review
 
@@ -63,18 +64,21 @@ is not available, run `./install dream` in the permanent ai-skills checkout
 and reload extensions.
 
 The dashboard reads the local ledger. It does not collect turns from other
-machines. Select a rule to see the original corrections. Choose:
+machines. It shows decisions first, then Dream's work, measures, and all rules.
+Select a rule to see its corrections and timeline. Choose:
 
 - **Promote** to skip the repeat threshold. A user rule goes into the queue
-  for the next nightly dotfiles update. A repository rule becomes a proposal.
+  for the next nightly dotfiles update. A repository proposal can be marked
+  applied after you change that repository.
 - **Edit** to change the text. An edit to a user rule already in effect goes
   back into the queue. It does not start a new check until the push succeeds.
 - **Reject** to retire the rule. Dream keeps its history. The next nightly
   update removes it from the instructions.
 
-The buttons use `promote --force`, `strengthen`, and `retire` with
-`--if-current STATUS:REVISION`. If the rule changed, refresh before you retry.
-Cloud agents get the instructions from dotfiles, not from the dashboard.
+Use **Undo merge** to restore the source rule and its corrections. Dashboard
+actions write through this script and record the actor. They use
+`--if-current STATUS:REVISION`; if a rule changed, refresh before retrying.
+Cloud agents get instructions from dotfiles, not from this dashboard.
 
 ## Nightly workflow
 
@@ -98,16 +102,16 @@ session that has this marker, so the nightly run never learns from itself.
       `record` succeeds. If the run fails first, no turn is lost.
 3. Run `$DREAM score`. Read the `changes` it prints.
 4. Look for duplicate rules in `$DREAM rules --compact`. Merge them with `merge`.
-5. Promote rules that are `ready`:
-   - `user` scope: check that `rule_text` is clear and under 200 characters.
-     Then run `promote --rule-id N --via instructions`. This queues the rule.
-   - Repository scope: run `promote --rule-id N --via proposal --ref owner/repo`.
-     The proposal goes in the report only. Do not open pull requests.
-6. Rewrite rules that are `weak`. Run `$DREAM show --rule-id N`, read the
-   corrections that came back, and write a stronger `rule_text`. Make the
-   trigger more exact, add the reason, or name the wrong action.
-   Run `strengthen --via instructions` for `user` scope or `--via proposal`
-   for a repository.
+5. Handle rules that are `ready`:
+   - Leave user rules `ready`. The user promotes them in the dashboard.
+   - For repository scope, run `promote --rule-id N --via proposal --ref owner/repo`.
+     The user reviews and applies each proposal in that repository.
+6. Handle rules that are `weak`. Run `$DREAM show --rule-id N` and read the
+   corrections that came back. If `weak_count` is 1, write a stronger
+   `rule_text`: make the trigger exact, add the reason, or name the wrong
+   action. Run `strengthen --via instructions` for user scope or
+   `strengthen --via proposal` for a repository. If `weak_count` is 2 or more,
+   do not rewrite it. Leave it for the user's review in the dashboard.
 7. Update the instructions file. Follow the next section.
 8. Run `$DREAM report` with one `--note` for each skipped or failed step.
    Print `~/.copilot/dream/report.md` in your final answer.
@@ -133,9 +137,10 @@ queued and the next night tries again. Never use `--force` for pushes.
    `git -C $DOT commit -m "<commit_message>" -- .copilot/copilot-instructions.md`.
    If signing fails, commit again without signing. Never make an empty commit.
 6. Run `git -C $DOT push origin main`. If the push fails, add a report note and stop.
-7. If the push worked (the branch is not ahead of origin) and `queued` is not
-   empty, run `$DREAM activate --ref $(git -C $DOT rev-parse HEAD)`. This
-   starts the self-healing clock. Do not run it before the push.
+7. If the push worked (the branch is not ahead of origin), run
+   `$DREAM activate --ref $(git -C $DOT rev-parse HEAD)`, even if `queued` is
+   empty. This starts clocks for pushed rules and records the push. Do not run
+   it before the push.
 8. The block holds at most 30 rules. Rules over the cap are in `overflow` and
    in the report. They are not added. The user consolidates them by hand.
 
@@ -148,7 +153,9 @@ not count against the rule.
 - An `active` rule with no recurrence for 14 days is `healed`. The scan must
   cover the whole window before dream calls a rule healed.
 - A rule is `weak` when the same correction returns in a session that started
-  after the rule went active. The rule stays in the file until you strengthen it.
+  after the rule went active. Dream rewrites it after the first weak result.
+- After the second weak result, Dream stops automatic rewrites. The rule waits
+  for the user's decision in the dashboard.
 - A healed rule that recurs becomes `weak` again.
 
 ## Rules for the agent

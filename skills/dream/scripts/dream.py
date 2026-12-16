@@ -95,7 +95,20 @@ CREATE TABLE IF NOT EXISTS events (
     ts TEXT NOT NULL,
     rule_id INTEGER,
     kind TEXT NOT NULL,
-    detail TEXT
+    detail TEXT,
+    actor TEXT NOT NULL DEFAULT 'nightly'
+);
+CREATE TABLE IF NOT EXISTS merge_snapshots (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    source_rule_id INTEGER NOT NULL REFERENCES rules(id),
+    target_rule_id INTEGER NOT NULL REFERENCES rules(id),
+    source_before TEXT NOT NULL,
+    target_before TEXT NOT NULL,
+    correction_ids TEXT NOT NULL,
+    redirected_ids TEXT NOT NULL DEFAULT '[]',
+    merged_event_id INTEGER NOT NULL REFERENCES events(id),
+    created_at TEXT NOT NULL,
+    undone_at TEXT
 );
 """
 
@@ -224,6 +237,12 @@ def open_ledger() -> sqlite3.Connection:
     conn.execute("PRAGMA journal_mode = WAL")
     conn.execute("PRAGMA foreign_keys = ON")
     conn.executescript(SCHEMA)
+    event_columns = {row["name"] for row in conn.execute("PRAGMA table_info(events)")}
+    if "actor" not in event_columns:
+        conn.execute("ALTER TABLE events ADD COLUMN actor TEXT NOT NULL DEFAULT 'nightly'")
+    merge_columns = {row["name"] for row in conn.execute("PRAGMA table_info(merge_snapshots)")}
+    if "redirected_ids" not in merge_columns:
+        conn.execute("ALTER TABLE merge_snapshots ADD COLUMN redirected_ids TEXT NOT NULL DEFAULT '[]'")
     return conn
 
 
@@ -255,10 +274,10 @@ def delete_meta(conn, key):
     conn.execute("DELETE FROM meta WHERE key = ?", (key,))
 
 
-def log_event(conn, now, rule_id, kind, detail=""):
+def log_event(conn, now, rule_id, kind, detail="", actor="nightly"):
     conn.execute(
-        "INSERT INTO events (ts, rule_id, kind, detail) VALUES (?, ?, ?, ?)",
-        (now, rule_id, kind, detail),
+        "INSERT INTO events (ts, rule_id, kind, detail, actor) VALUES (?, ?, ?, ?, ?)",
+        (now, rule_id, kind, detail, actor),
     )
 
 
@@ -651,7 +670,7 @@ def refresh_counts(conn, now):
         )
 
 
-def do_score(ledger, now, ready_repeats, ready_sessions, heal_days):
+def do_score(ledger, now, ready_repeats, ready_sessions, heal_days, actor="nightly"):
     """Move rules through the status flow. Only real changes write events."""
     changes = []
     with transaction(ledger):
@@ -675,7 +694,7 @@ def do_score(ledger, now, ready_repeats, ready_sessions, heal_days):
                 "UPDATE rules SET %s, updated_at = ? WHERE id = ?" % assignments,
                 (*fields.values(), now, rule["id"]),
             )
-            log_event(ledger, now, rule["id"], new_status, why)
+            log_event(ledger, now, rule["id"], new_status, why, actor)
             changes.append({"rule_id": rule["id"], "title": rule["title"], "from": rule["status"], "to": new_status, "why": why})
     return {"changes": changes}
 
@@ -716,7 +735,7 @@ def rule_change(ledger, rule_id, expected):
         yield rule
 
 
-def do_promote(ledger, now, rule_id, via, ref, force, expected=None):
+def do_promote(ledger, now, rule_id, via, ref, force, expected=None, actor="nightly"):
     with rule_change(ledger, rule_id, expected) as rule:
         if rule["status"] not in ("candidate", "ready", "proposed"):
             raise DreamError("Rule %d is %s. Use strengthen for a weak rule." % (rule["id"], rule["status"]))
@@ -731,11 +750,11 @@ def do_promote(ledger, now, rule_id, via, ref, force, expected=None):
             "promoted_at = ?, recurrences = 0, updated_at = ? WHERE id = ?",
             (status, since, via, ref, now, now, rule["id"]),
         )
-        log_event(ledger, now, rule["id"], {"active": "promoted"}.get(status, status), "%s %s" % (via, ref or ""))
+        log_event(ledger, now, rule["id"], {"active": "promoted"}.get(status, status), "%s %s" % (via, ref or ""), actor)
     return {"rule_id": rule["id"], "status": status, "active_since": since}
 
 
-def do_strengthen(ledger, now, rule_id, rule_text, via, ref, expected=None):
+def do_strengthen(ledger, now, rule_id, rule_text, via, ref, expected=None, actor="nightly"):
     rule_text = " ".join(rule_text.split())
     if not rule_text or len(rule_text) > MAX_RULE_TEXT:
         raise DreamError("rule_text must have 1 to %d characters." % MAX_RULE_TEXT)
@@ -751,7 +770,11 @@ def do_strengthen(ledger, now, rule_id, rule_text, via, ref, expected=None):
                 "UPDATE rules SET rule_text = ?, revision = revision + 1, updated_at = ? WHERE id = ?",
                 (rule_text, now, rule["id"]),
             )
-            log_event(ledger, now, rule["id"], "edited", "revision %d" % (rule["revision"] + 1))
+            log_event(
+                ledger, now, rule["id"], "edited",
+                json.dumps({"revision": rule["revision"] + 1, "before": rule["rule_text"], "after": rule_text}),
+                actor,
+            )
             return {"rule_id": rule["id"], "status": rule["status"], "revision": rule["revision"] + 1, "active_since": None}
         status = target_status(rule, via)
         since = now if status == "active" else None
@@ -760,28 +783,108 @@ def do_strengthen(ledger, now, rule_id, rule_text, via, ref, expected=None):
             "promoted_via = ?, promoted_ref = ?, promoted_at = ?, recurrences = 0, updated_at = ? WHERE id = ?",
             (rule_text, status, since, via, ref, now, now, rule["id"]),
         )
-        log_event(ledger, now, rule["id"], "strengthened", "revision %d via %s" % (rule["revision"] + 1, via))
+        log_event(
+            ledger, now, rule["id"], "strengthened",
+            json.dumps({
+                "revision": rule["revision"] + 1, "via": via,
+                "before": rule["rule_text"], "after": rule_text,
+            }),
+            actor,
+        )
     return {"rule_id": rule["id"], "status": status, "revision": rule["revision"] + 1, "active_since": since}
 
 
-def do_merge(ledger, now, from_id, into_id):
+def do_merge(ledger, now, from_id, into_id, actor="nightly"):
     source = resolve_rule(ledger, from_id)
     target = resolve_rule(ledger, into_id)
     if source["id"] == target["id"]:
         raise DreamError("Both ids point to the same rule.")
     with transaction(ledger):
+        source_before = dict(source)
+        target_before = dict(target)
+        correction_ids = [
+            row["id"] for row in ledger.execute(
+                "SELECT id FROM corrections WHERE rule_id = ? ORDER BY id", (source["id"],)
+            )
+        ]
+        redirected_ids = [
+            row["id"] for row in ledger.execute(
+                "SELECT id FROM rules WHERE merged_into = ? ORDER BY id", (source["id"],)
+            )
+        ]
         ledger.execute("UPDATE corrections SET rule_id = ? WHERE rule_id = ?", (target["id"], source["id"]))
         ledger.execute("UPDATE rules SET merged_into = ?, status = 'merged', updated_at = ? WHERE id = ?", (target["id"], now, source["id"]))
         ledger.execute("UPDATE rules SET merged_into = ? WHERE merged_into = ?", (target["id"], source["id"]))
-        log_event(ledger, now, target["id"], "merged", "rule %d into %d" % (source["id"], target["id"]))
+        detail = json.dumps({
+            "source": source["id"], "target": target["id"],
+            "source_title": source["title"], "target_title": target["title"],
+            "source_text": source["rule_text"], "target_text": target["rule_text"],
+            "corrections": len(correction_ids),
+        })
+        log_event(ledger, now, target["id"], "merged", detail, actor)
+        event_id = ledger.execute("SELECT last_insert_rowid()").fetchone()[0]
+        ledger.execute(
+            "INSERT INTO merge_snapshots "
+            "(source_rule_id, target_rule_id, source_before, target_before, correction_ids, redirected_ids, merged_event_id, created_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (source["id"], target["id"], json.dumps(source_before), json.dumps(target_before),
+             json.dumps(correction_ids), json.dumps(redirected_ids), event_id, now),
+        )
         refresh_counts(ledger, now)
     return {"merged": source["id"], "into": target["id"]}
 
 
-def do_retire(ledger, now, rule_id, reason, expected=None):
+def do_unmerge(ledger, now, merge_id, expected=None, actor="dashboard"):
+    with transaction(ledger):
+        merge = ledger.execute("SELECT * FROM merge_snapshots WHERE id = ?", (merge_id,)).fetchone()
+        if merge is None:
+            raise DreamError("Merge %d was not found." % merge_id)
+        if merge["undone_at"]:
+            raise DreamError("Merge %d was already undone." % merge_id)
+        source = ledger.execute("SELECT * FROM rules WHERE id = ?", (merge["source_rule_id"],)).fetchone()
+        target = ledger.execute("SELECT * FROM rules WHERE id = ?", (merge["target_rule_id"],)).fetchone()
+        if source is None or target is None:
+            raise DreamError("The rules for merge %d are no longer available." % merge_id)
+        current = "%s:%d,%s:%d" % (
+            source["status"], source["revision"], target["status"], target["revision"],
+        )
+        if expected is not None and current != expected:
+            raise DreamError("This merge changed. Refresh the dashboard and review it again.")
+        if source["status"] != "merged" or source["merged_into"] != target["id"]:
+            raise DreamError("This merge changed. Undo later merges first.")
+        if target["merged_into"] is not None:
+            raise DreamError("Undo later merges first.")
+        source_before = json.loads(merge["source_before"])
+        fields = [key for key in source_before if key != "id"]
+        ledger.execute(
+            "UPDATE rules SET %s WHERE id = ?" % ", ".join("%s = ?" % key for key in fields),
+            (*(source_before[key] for key in fields), source["id"]),
+        )
+        correction_ids = json.loads(merge["correction_ids"])
+        if correction_ids:
+            ledger.execute(
+                "UPDATE corrections SET rule_id = ? WHERE rule_id = ? AND id IN (%s)"
+                % ",".join("?" * len(correction_ids)),
+                (source["id"], target["id"], *correction_ids),
+            )
+        redirected_ids = json.loads(merge["redirected_ids"])
+        if redirected_ids:
+            ledger.execute(
+                "UPDATE rules SET merged_into = ? WHERE merged_into = ? AND id IN (%s)"
+                % ",".join("?" * len(redirected_ids)),
+                (source["id"], target["id"], *redirected_ids),
+            )
+        ledger.execute("UPDATE merge_snapshots SET undone_at = ? WHERE id = ?", (now, merge_id))
+        detail = json.dumps({"merge_id": merge_id, "source": source["id"], "target": target["id"]})
+        log_event(ledger, now, source["id"], "unmerged", detail, actor)
+        refresh_counts(ledger, now)
+    return {"merge_id": merge_id, "unmerged": source["id"], "from": target["id"], "status": source_before["status"]}
+
+
+def do_retire(ledger, now, rule_id, reason, expected=None, actor="nightly"):
     with rule_change(ledger, rule_id, expected) as rule:
         ledger.execute("UPDATE rules SET status = 'retired', updated_at = ? WHERE id = ?", (now, rule["id"]))
-        log_event(ledger, now, rule["id"], "retired", reason or "")
+        log_event(ledger, now, rule["id"], "retired", reason or "", actor)
     return {"rule_id": rule["id"], "status": "retired"}
 
 
@@ -901,7 +1004,10 @@ def do_render_instructions(ledger, now, target, cap, dry_run):
             with open(path, "w", encoding="utf-8", newline="") as handle:
                 handle.write(updated)
         with transaction(ledger):
-            set_meta(ledger, "pending_render", json.dumps({"rules": queued_ids, "target": str(path)}))
+            set_meta(
+                ledger, "pending_render",
+                json.dumps({"rules": queued_ids, "target": str(path), "changed": changed}),
+            )
             set_meta(ledger, "render_overflow", json.dumps([
                 {"id": r["id"], "title": r["title"], "status": r["status"], "rule_text": r["rule_text"]}
                 for r in overflow
@@ -949,6 +1055,11 @@ def do_activate(ledger, now, ref):
             )
             log_event(ledger, now, rule["id"], "promoted", "instructions %s" % ref)
             activated.append(rule["id"])
+        if pending.get("changed") or activated:
+            log_event(
+                ledger, now, None, "pushed",
+                json.dumps({"ref": ref, "activated": activated}),
+            )
         delete_meta(ledger, "pending_render")
     return {"activated": activated, "active_since": now}
 
@@ -967,7 +1078,36 @@ def healing_stats(ledger):
     }
 
 
-def do_dashboard():
+def decision_items(ledger):
+    ready = ledger.execute(
+        "SELECT id, title, scope, status, weak_count FROM rules "
+        "WHERE merged_into IS NULL AND status = 'ready' AND scope = 'user' ORDER BY id"
+    ).fetchall()
+    proposed = ledger.execute(
+        "SELECT id, title, scope, status, weak_count FROM rules "
+        "WHERE merged_into IS NULL AND status = 'proposed' ORDER BY id"
+    ).fetchall()
+    repeated_weak = ledger.execute(
+        "SELECT id, title, scope, status, weak_count FROM rules "
+        "WHERE merged_into IS NULL AND status = 'weak' AND weak_count >= 2 ORDER BY id"
+    ).fetchall()
+    overflow = json.loads(get_meta(ledger, "render_overflow") or "[]")
+    items = [
+        dict(row, reason="ready") for row in ready
+    ] + [
+        dict(row, reason="proposal") for row in proposed
+    ] + [
+        dict(row, reason="repeated_weak") for row in repeated_weak
+    ]
+    seen = {item["id"] for item in items}
+    for item in overflow:
+        if item.get("id") not in seen:
+            items.append(dict(item, reason="overflow"))
+            seen.add(item.get("id"))
+    return items
+
+
+def do_dashboard(now):
     path = home_dir() / "ledger.db"
     if not path.is_file():
         raise DreamError("Dream ledger not found: %s. Run dream init first." % path)
@@ -979,9 +1119,112 @@ def do_dashboard():
         rules = {r["id"]: dict(rule_dict(r), corrections=[]) for r in list_rules(ledger, LIVE + ("retired",))}
         for row in ledger.execute("SELECT rule_id, ts, session_id, user_text FROM corrections ORDER BY ts DESC, id DESC"):
             rules[row["rule_id"]]["corrections"].append(dict(row))
+        event_columns = {row["name"] for row in ledger.execute("PRAGMA table_info(events)")}
+        actor = "actor" if "actor" in event_columns else "'nightly' AS actor"
+        events = [
+            dict(row) for row in ledger.execute(
+                "SELECT id, ts, rule_id, kind, detail, %s FROM events ORDER BY id DESC LIMIT 500" % actor
+            )
+        ]
+        for event in events:
+            if event["kind"] in ("edited", "strengthened", "merged", "unmerged", "run_summary"):
+                try:
+                    event["data"] = json.loads(event["detail"] or "{}")
+                except json.JSONDecodeError:
+                    event["data"] = {}
+        table_exists = ledger.execute(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'merge_snapshots'"
+        ).fetchone()
+        merges = []
+        if table_exists:
+            for merge in ledger.execute(
+                "SELECT * FROM merge_snapshots ORDER BY id DESC LIMIT 200"
+            ):
+                source_before = json.loads(merge["source_before"])
+                target_before = json.loads(merge["target_before"])
+                merges.append({
+                    "id": merge["id"],
+                    "event_id": merge["merged_event_id"],
+                    "source_id": merge["source_rule_id"],
+                    "target_id": merge["target_rule_id"],
+                    "source_title": source_before["title"],
+                    "target_title": target_before["title"],
+                    "source_text": source_before["rule_text"],
+                    "target_text": target_before["rule_text"],
+                    "source_revision": source_before["revision"],
+                    "target_revision": target_before["revision"],
+                    "correction_count": len(json.loads(merge["correction_ids"])),
+                    "created_at": merge["created_at"],
+                    "undone_at": merge["undone_at"],
+                    "source_status": ledger.execute(
+                        "SELECT status FROM rules WHERE id = ?", (merge["source_rule_id"],)
+                    ).fetchone()["status"],
+                    "source_current_revision": ledger.execute(
+                        "SELECT revision FROM rules WHERE id = ?", (merge["source_rule_id"],)
+                    ).fetchone()["revision"],
+                    "target_status": ledger.execute(
+                        "SELECT status FROM rules WHERE id = ?", (merge["target_rule_id"],)
+                    ).fetchone()["status"],
+                    "target_current_revision": ledger.execute(
+                        "SELECT revision FROM rules WHERE id = ?", (merge["target_rule_id"],)
+                    ).fetchone()["revision"],
+                    "undoable": (
+                        not merge["undone_at"]
+                        and ledger.execute(
+                            "SELECT merged_into FROM rules WHERE id = ?", (merge["source_rule_id"],)
+                        ).fetchone()["merged_into"] == merge["target_rule_id"]
+                        and ledger.execute(
+                            "SELECT merged_into FROM rules WHERE id = ?", (merge["target_rule_id"],)
+                        ).fetchone()["merged_into"] is None
+                    ),
+                })
+        pending_render = json.loads(get_meta(ledger, "pending_render") or "null")
+        overflow = json.loads(get_meta(ledger, "render_overflow") or "[]")
+        last_run_row = ledger.execute(
+            "SELECT detail FROM events WHERE kind = 'run_summary' ORDER BY id DESC LIMIT 1"
+        ).fetchone()
+        last_run = None
+        if last_run_row:
+            try:
+                last_run = json.loads(last_run_row["detail"])
+            except json.JSONDecodeError:
+                last_run = None
+        cutoff = fmt_ts(parse_ts(now) - dt.timedelta(days=14))
+        correction_count = ledger.execute(
+            "SELECT COUNT(*) FROM corrections WHERE ts >= ?", (cutoff,)
+        ).fetchone()[0]
+        status_counts = {
+            row["status"]: row["n"]
+            for row in ledger.execute(
+                "SELECT status, COUNT(*) AS n FROM rules WHERE merged_into IS NULL GROUP BY status"
+            )
+        }
+        queued_rules = [
+            dict(rule_dict(row), corrections=[]) for row in ledger.execute(
+                "SELECT * FROM rules WHERE merged_into IS NULL AND scope = 'user' AND status = 'queued' ORDER BY id"
+            )
+        ]
+        attention = decision_items(ledger)
         return {
             "rules": list(rules.values()), "healing": healing_stats(ledger),
             "scanned_through": get_meta(ledger, "scanned_through"),
+            "counts": status_counts,
+            "corrections_per_day": {
+                "count": correction_count, "days": 14, "rate": round(correction_count / 14, 1),
+            },
+            "attention": attention,
+            "queued_rules": queued_rules,
+            "events": events,
+            "merges": merges,
+            "render_overflow": overflow,
+            "pending_render": pending_render,
+            "pending_push": bool(
+                queued_rules or (
+                    pending_render
+                    and (pending_render.get("changed") or (pending_render.get("rules") or {}).keys())
+                )
+            ),
+            "last_run": last_run,
         }
 
 
@@ -1002,14 +1245,58 @@ def rule_block(rule):
     return lines
 
 
-def build_report(ledger, now, notes):
+def summarize_run(ledger, now, notes):
+    cursor = int(get_meta(ledger, "run_event_cursor", "0"))
+    recent = ledger.execute(
+        "SELECT kind, detail FROM events WHERE id > ? AND actor = 'nightly' ORDER BY id", (cursor,)
+    ).fetchall()
+    judged = ledger.execute("SELECT COUNT(*) FROM judgments").fetchone()[0]
+    previous_judged = int(get_meta(ledger, "run_judged_count", "0"))
+    summary = {
+        "at": now,
+        "pairs_judged": max(0, judged - previous_judged),
+        "corrections": sum(row["kind"] == "correction" for row in recent),
+        "new_rules": sum(row["kind"] == "created" for row in recent),
+        "merges": sum(row["kind"] == "merged" for row in recent),
+        "rewrites": sum(row["kind"] == "strengthened" for row in recent),
+        "pushes": sum(row["kind"] == "pushed" for row in recent),
+        "healed": sum(row["kind"] == "healed" for row in recent),
+        "weak": sum(row["kind"] == "weak" for row in recent),
+        "notes": notes,
+    }
+    with transaction(ledger):
+        log_event(ledger, now, None, "run_summary", json.dumps(summary))
+        event_id = ledger.execute("SELECT last_insert_rowid()").fetchone()[0]
+        set_meta(ledger, "run_event_cursor", event_id)
+        set_meta(ledger, "run_judged_count", judged)
+    return summary
+
+
+def build_report(ledger, now, notes, summary=None):
     rules = list_rules(ledger)
     by_status = {}
     for rule in rules:
         by_status.setdefault(rule["status"], []).append(rule)
     stats = healing_stats(ledger)
-    lines = ["# Dream report", "", "Generated: %s" % now, ""]
+    decisions = decision_items(ledger)
+    title = (
+        "%d decision%s %s" % (
+            len(decisions), "" if len(decisions) == 1 else "s",
+            "waits" if len(decisions) == 1 else "wait",
+        )
+        if decisions else "Nothing needs you"
+    )
+    lines = ["# %s" % title, "", "Generated: %s" % now, ""]
     lines += ["## Run", "",
+              "- Pairs judged: %d" % (summary or {}).get("pairs_judged", 0),
+              "- Corrections: %d" % (summary or {}).get("corrections", 0),
+              "- New rules: %d" % (summary or {}).get("new_rules", 0),
+              "- Merges: %d" % (summary or {}).get("merges", 0),
+              "- Rewrites: %d" % (summary or {}).get("rewrites", 0),
+              "- Pushes: %d" % (summary or {}).get("pushes", 0),
+              "- Healed: %d" % (summary or {}).get("healed", 0),
+              "- Weak: %d" % (summary or {}).get("weak", 0),
+              "- Decisions waiting: %d" % len(decisions),
               "- Watermark: turn id %s" % get_meta(ledger, "watermark", "none"),
               "- Scanned through: %s" % get_meta(ledger, "scanned_through", "never"),
               "- Corrections in ledger: %d" % ledger.execute("SELECT COUNT(*) FROM corrections").fetchone()[0],
@@ -1020,9 +1307,9 @@ def build_report(ledger, now, notes):
         lines.append("| %s | %d |" % (status, len(by_status.get(status, []))))
     lines += ["", "## Needs action", ""]
     sections = [
-        ("ready", "Ready to promote. These rules are not in effect yet."),
+        ("ready", "Ready. User rules wait for your Promote action."),
         ("queued", "Queued. These rules wait for a pushed instructions commit."),
-        ("weak", "Weak. The correction came back after the rule went active. Write a stronger rule."),
+        ("weak", "Weak. The correction came back after the rule went active."),
         ("proposed", "Proposed for a repository. Apply each proposal, then run promote with --via manual."),
     ]
     any_action = False
@@ -1032,7 +1319,9 @@ def build_report(ledger, now, notes):
             lines += ["### %s" % heading, ""]
             for rule in by_status[status]:
                 lines += rule_block(rule)
-                if status == "weak":
+                if status == "weak" and rule["weak_count"] >= 2:
+                    lines.append("  - Needs your review after %d weak results." % rule["weak_count"])
+                elif status == "weak":
                     lines.append("  - Recurrences since %s: %d" % (rule["active_since"], rule["recurrences"]))
             lines.append("")
     overflow = json.loads(get_meta(ledger, "render_overflow") or "[]")
@@ -1097,7 +1386,8 @@ def do_report(ledger, now, notes):
     home.mkdir(parents=True, exist_ok=True)
     report = home / "report.md"
     rules = home / "rules.md"
-    report.write_text(build_report(ledger, now, notes), encoding="utf-8")
+    summary = summarize_run(ledger, now, notes)
+    report.write_text(build_report(ledger, now, notes, summary), encoding="utf-8")
     rules.write_text(build_rules_file(ledger, now), encoding="utf-8")
     return {"report": str(report), "rules": str(rules)}
 
@@ -1116,6 +1406,7 @@ def build_parser():
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--now", default=argparse.SUPPRESS, help="Override the clock (ISO timestamp). For tests.")
     common.add_argument("--session-store", default=argparse.SUPPRESS, help="Path to the session store.")
+    common.add_argument("--actor", choices=("nightly", "dashboard"), default="nightly")
     parser = argparse.ArgumentParser(description=__doc__, parents=[common])
     sub = parser.add_subparsers(dest="command", required=True)
 
@@ -1175,6 +1466,10 @@ def build_parser():
     p.add_argument("--from-id", type=int, required=True)
     p.add_argument("--into-id", type=int, required=True)
 
+    p = sub.add_parser("unmerge", parents=[common], help="Undo a duplicate-rule merge.")
+    p.add_argument("--merge-id", type=int, required=True)
+    p.add_argument("--if-current", help="Require source:revision,target:revision before undoing.")
+
     p = sub.add_parser("retire", parents=[change], help="Stop tracking a rule.")
     p.add_argument("--reason", default="")
 
@@ -1182,7 +1477,7 @@ def build_parser():
     p.add_argument("--note", action="append", default=[])
 
     sub.add_parser("status", parents=[common], help="Show ledger counts.")
-    sub.add_parser("dashboard", parents=[common], help="Read all rules, corrections, and self-healing results.")
+    sub.add_parser("dashboard", parents=[common], help="Read dashboard rules, events, and self-healing results.")
     return parser
 
 
@@ -1191,7 +1486,7 @@ def run(args) -> int:
     session_store = getattr(args, "session_store", None)
     command = args.command
     if command == "dashboard":
-        emit(do_dashboard())
+        emit(do_dashboard(now))
         return 0
     ledger = open_ledger()
     try:
@@ -1216,19 +1511,23 @@ def run(args) -> int:
         elif command == "show":
             emit(show_rule(ledger, args.rule_id))
         elif command == "score":
-            emit(do_score(ledger, now, args.ready_repeats, args.ready_sessions, args.heal_days))
+            emit(do_score(ledger, now, args.ready_repeats, args.ready_sessions, args.heal_days, args.actor))
         elif command == "promote":
-            emit(do_promote(ledger, now, args.rule_id, args.via, args.ref, args.force, args.if_current))
+            emit(do_promote(ledger, now, args.rule_id, args.via, args.ref, args.force, args.if_current, args.actor))
         elif command == "strengthen":
-            emit(do_strengthen(ledger, now, args.rule_id, args.rule_text, args.via, args.ref, args.if_current))
+            emit(do_strengthen(
+                ledger, now, args.rule_id, args.rule_text, args.via, args.ref, args.if_current, args.actor
+            ))
         elif command == "render-instructions":
             emit(do_render_instructions(ledger, now, args.target, args.cap, args.dry_run))
         elif command == "activate":
             emit(do_activate(ledger, now, args.ref))
         elif command == "merge":
-            emit(do_merge(ledger, now, args.from_id, args.into_id))
+            emit(do_merge(ledger, now, args.from_id, args.into_id, args.actor))
+        elif command == "unmerge":
+            emit(do_unmerge(ledger, now, args.merge_id, args.if_current, args.actor))
         elif command == "retire":
-            emit(do_retire(ledger, now, args.rule_id, args.reason, args.if_current))
+            emit(do_retire(ledger, now, args.rule_id, args.reason, args.if_current, args.actor))
         elif command == "report":
             emit(do_report(ledger, now, args.note))
         elif command == "status":

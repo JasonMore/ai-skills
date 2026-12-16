@@ -14,50 +14,100 @@
         <path fill="currentColor" d="M15 3a13 13 0 1 0 14 16A12 12 0 0 1 15 3Z"/>
         <path fill="currentColor" d="m24 2 1.5 5.5L31 9l-5.5 1.5L24 16l-1.5-5.5L17 9l5.5-1.5Z"/>
       </svg>
-      <div><h1>Dream</h1><div class="muted" id="counts">Reading the local ledger…</div></div>
-      <button id="refresh">Refresh</button>
+      <div class="brand"><h1>Dream</h1><p id="counts" class="muted" aria-live="polite">Reading the local ledger…</p></div>
+      <button id="refresh" type="button">Refresh</button>
     </header>
+
+    <p id="statusline" class="statusline" role="status">Loading your review queue…</p>
     <p id="feedback" role="status"></p>
-    <section aria-labelledby="healing" id="stats" hidden>
-      <h2 id="healing">Self-healing</h2>
-      <dl>
-        <div><dt>Heal rate</dt><dd id="rate"></dd></div>
-        <div><dt>Healed</dt><dd id="healed"></dd></div>
-        <div><dt>Weak</dt><dd id="weak"></dd></div>
-        <div><dt>Active</dt><dd id="active"></dd></div>
-      </dl>
-      <p id="measure" class="muted"></p>
-    </section>
-    <section aria-labelledby="heading">
-      <h2 id="heading">Rules</h2>
-      <div class="filters">
-        <input type="search" id="search" aria-label="Search rules" placeholder="Search rules or repositories">
-        <select id="filter" aria-label="Filter by status"><option value="">All statuses</option></select>
-      </div>
-      <div id="rules"></div>
-    </section>
+
+    <div class="layout">
+      <section id="needs" aria-labelledby="needs-title">
+        <div class="section-head">
+          <h2 id="needs-title" tabindex="-1">Needs you</h2>
+          <span id="needs-count" class="muted"></span>
+        </div>
+        <p id="needs-empty" class="empty" hidden></p>
+        <ol id="attention" class="decision-list"></ol>
+        <p id="queued-note" class="muted" hidden></p>
+      </section>
+
+      <section id="health" aria-labelledby="health-title">
+        <div class="section-head"><h2 id="health-title">Is it working?</h2></div>
+        <p id="measure" class="muted"></p>
+        <div class="health-values">
+          <div><strong id="rate">N/A</strong><span>Heal rate</span></div>
+          <div><strong id="healed">0</strong><span>Healed</span></div>
+          <div><strong id="weak">0</strong><span>Weak</span></div>
+          <div><strong id="active">0</strong><span>Active</span></div>
+        </div>
+        <ol id="status-counts" class="status-counts"></ol>
+        <p id="correction-rate" class="muted"></p>
+      </section>
+
+      <section id="handled" aria-labelledby="handled-title">
+        <div class="section-head">
+          <h2 id="handled-title">Dream handled</h2>
+          <span id="run-date" class="muted"></span>
+        </div>
+        <p id="run-summary" class="muted"></p>
+        <ol id="events" class="event-list"></ol>
+        <p id="events-empty" class="empty" hidden></p>
+        <button id="more-events" type="button" hidden></button>
+      </section>
+
+      <section id="all-rules" aria-labelledby="all-title">
+        <div class="section-head"><h2 id="all-title">All rules</h2></div>
+        <div class="filters">
+          <input type="search" id="search" aria-label="Search rules" placeholder="Search rules or repositories">
+          <select id="filter" aria-label="Filter by status"><option value="">All statuses</option></select>
+        </div>
+        <div id="rules"></div>
+      </section>
+    </div>
     <footer id="through" class="muted"></footer>
   </main>
-  <template id="card">
+
+  <template id="decision">
+    <li class="decision">
+      <div class="decision-copy">
+        <span class="badge"></span>
+        <strong class="title"></strong>
+        <p class="reason muted"></p>
+        <p class="rule-text"></p>
+      </div>
+      <div class="actions"></div>
+    </li>
+  </template>
+  <template id="decision-action">
+    <button type="button"></button>
+  </template>
+  <template id="event">
+    <li class="event">
+      <time></time>
+      <div class="event-content"></div>
+    </li>
+  </template>
+  <template id="rule">
     <details name="rules">
       <summary>
         <span class="badge"></span>
-        <span class="title"></span>
+        <span class="rule-title"></span>
         <span class="meta muted"></span>
       </summary>
       <div class="body">
         <p class="instruction"></p>
-        <div class="actions">
-          <button class="primary" data-action="promote">Promote</button>
-          <button data-action="edit">Edit</button>
-          <button class="danger" data-action="reject">Reject</button>
+        <div class="timeline" hidden>
+          <span class="timeline-label"></span>
+          <div class="timeline-track" role="img"></div>
         </div>
+        <div class="actions"></div>
         <dl class="behavior">
           <dt>Wrong</dt><dd class="wrong"></dd>
           <dt>Right</dt><dd class="right"></dd>
         </dl>
         <h3>Corrections</h3>
-        <ol></ol>
+        <ol class="corrections"></ol>
       </div>
     </details>
   </template>
@@ -65,7 +115,8 @@
     <form>
       <h2 id="action-title"></h2>
       <p id="selected"></p>
-      <label id="editor">Rule text
+      <div id="comparison" class="comparison" hidden></div>
+      <label id="editor" hidden>Rule text
         <textarea id="text" rows="5" maxlength="199" required></textarea>
         <span class="muted">Up to 199 characters. Use one line.</span>
       </label>

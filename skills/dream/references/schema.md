@@ -18,8 +18,9 @@ The ledger is `~/.copilot/dream/ledger.db`. Set `DREAM_HOME` to move it. Set
 | `rules` | `title`, `wrong_behavior`, `right_behavior`, `rule_text`, `scope`, `status`, `repeat_count`, `session_count`, `first_seen`, `last_seen`, `revision`, `active_since`, `recurrences`, `weak_count`, `merged_into` |
 | `corrections` | `rule_id`, `turn_id` (unique), `session_id`, `turn_index`, `ts`, `session_started`, `repository`, `wrong_behavior`, `right_behavior`, `user_text` |
 | `judgments` | `turn_id` (key), `is_correction`, `reason`. Every judged turn is here, so no turn is judged twice. |
-| `events` | `ts`, `rule_id`, `kind`, `detail`. An audit log of each change. |
-| `meta` | `watermark`, `scanned_through`, `last_scan_at`, `pending_render`, `render_overflow` |
+| `events` | `ts`, `rule_id`, `kind`, `detail`, `actor`. An audit log of each change. The actor is `nightly` or `dashboard`. |
+| `merge_snapshots` | Source and target state, moved corrections, and undo time for each merge. |
+| `meta` | `watermark`, `scanned_through`, `last_scan_at`, `pending_render`, `render_overflow`, run summary cursor |
 
 `repeat_count` is the number of corrections for the rule. `session_count` is
 the number of distinct sessions. `score` and `record` recompute both.
@@ -38,11 +39,11 @@ in the middle loses nothing and counts nothing twice.
 | Status | Meaning | Next |
 |---|---|---|
 | `candidate` | New. Not enough repeats. | `ready` when `score` sees 3 or more corrections in 2 or more sessions. |
-| `ready` | Repeats. Not in effect. | `promote` |
+| `ready` | Repeats. Not in effect. | The user promotes a user rule in the dashboard. Nightly promotes repository rules as proposals. |
 | `queued` | Chosen for the instructions file. Not in effect until pushed. | `activate` after the push |
 | `proposed` | Repository rule written in the report. Not in effect. | `promote --via manual` after the user applies it |
 | `active` | In effect. The clock runs from `active_since`. | `healed` or `weak` |
-| `weak` | The correction came back. Still in the file. | `strengthen` |
+| `weak` | The correction came back. Still in the file. | Nightly rewrites it once. After a second weak result, the user reviews it. |
 | `healed` | 14 days with no recurrence, and the scan covered them. | `weak` if it recurs |
 | `merged`, `retired` | Not tracked. | None |
 
@@ -52,13 +53,19 @@ A recurrence is a correction linked to the rule when both are true:
 - The session started after `active_since`. An older session never loaded the rule.
 
 `strengthen` edits a `candidate` or `ready` rule without promoting it. It
-increments the revision and logs `edited`. For a rule already in effect,
-`strengthen --via instructions` puts the rule back to `queued` with the new
-text and logs `strengthened`. The clock restarts at the next `activate`.
-`weak_count` keeps its value.
+increments the revision and logs the old and new text in `edited`. For a rule
+already in effect, `strengthen --via instructions` puts the rule back to
+`queued` with the new text and logs the old and new text in `strengthened`.
+The clock restarts at the next `activate`. `weak_count` keeps its value.
 
 `dashboard` includes retired rules and their corrections. It omits merged
-rules because their corrections now belong to the rule they joined.
+rules because their corrections now belong to the rule they joined. The
+dashboard command also returns recent events, merge history, pending pushes,
+cap overflow, the last run summary, and the decision queue. It is read only.
+
+`merge` stores the source rule and moved correction ids before it changes
+them. `unmerge --merge-id N` restores them. Undo later merges first. The
+command can check the source and target revisions with `--if-current`.
 
 ## Self-healing measure
 

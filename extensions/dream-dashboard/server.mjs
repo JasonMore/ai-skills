@@ -27,17 +27,37 @@ async function dream(...args) {
 
 export const snapshot = () => dream("dashboard");
 
-async function review({ action, id, revision, status, text }) {
-    const { rules } = await snapshot();
+async function review({ action, id, revision, status, text, merge_id, source_revision, target_revision }) {
+    const snapshotData = await snapshot();
+    if (action === "unmerge") {
+        const merge = snapshotData.merges.find(item => item.id === merge_id);
+        if (!merge || merge.undone_at || !merge.undoable
+            || merge.source_current_revision !== source_revision
+            || merge.target_current_revision !== target_revision) {
+            throw new Error("This merge changed. Refresh the dashboard and review it again.");
+        }
+        return dream(
+            "unmerge", "--merge-id", String(merge_id),
+            "--if-current", `merged:${source_revision},${merge.target_status}:${target_revision}`,
+            "--actor", "dashboard",
+        );
+    }
+    const { rules } = snapshotData;
     const rule = rules.find(r => r.id === id);
     if (!rule || rule.revision !== revision || rule.status !== status || status === "retired") {
         throw new Error("This rule changed. Refresh the dashboard and review it again.");
     }
-    const args = ["--rule-id", String(id), "--if-current", `${status}:${revision}`];
+    const args = ["--rule-id", String(id), "--if-current", `${status}:${revision}`, "--actor", "dashboard"];
     const via = rule.scope === "user" ? ["--via", "instructions"] : ["--via", "proposal", "--ref", rule.scope];
     if (action === "reject") return dream("retire", ...args, "--reason", "Rejected in the Dream dashboard");
     if (action === "promote" && ["candidate", "ready"].includes(status)) {
         return dream("promote", ...args, ...via, "--force");
+    }
+    if (action === "apply" && status === "proposed" && rule.scope !== "user") {
+        const result = await dream(
+            "promote", ...args, "--via", "manual", "--ref", "Applied in Dream dashboard",
+        );
+        return { ...result, scope: rule.scope };
     }
     if (action === "edit" && typeof text === "string" && !text.includes("\0")) {
         return dream("strengthen", ...args, ...via, `--rule-text=${text}`);

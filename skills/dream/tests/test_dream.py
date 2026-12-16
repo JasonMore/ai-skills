@@ -495,6 +495,9 @@ class StatusFlowTest(DreamTestCase):
         self.assertEqual((self.events("weak"), self.events("healed"), self.events("strengthened")), (2, 1, 1))
         stats = self.cli("dashboard")[1][0]["healing"]
         self.assertEqual((stats["weak"], stats["healed"], stats["rate"], stats["active"]), (2, 1, 33, 0))
+        dashboard = self.cli("dashboard")[1][0]
+        self.assertIn({"id": 1, "title": "Use spaces, not tabs", "scope": "user", "status": "weak",
+                       "weak_count": 2, "reason": "repeated_weak"}, dashboard["attention"])
 
     def test_rule_does_not_heal_before_the_scan_covers_the_window(self):
         self.seed_ready_rule()
@@ -534,6 +537,22 @@ class StatusFlowTest(DreamTestCase):
 
 
 class DashboardTest(DreamTestCase):
+    def test_existing_ledger_schema_gains_actor_and_merge_undo_columns(self):
+        self.home.mkdir(parents=True)
+        old_schema = dream.SCHEMA.replace(
+            "    detail TEXT,\n    actor TEXT NOT NULL DEFAULT 'nightly'\n",
+            "    detail TEXT\n",
+        ).replace("    redirected_ids TEXT NOT NULL DEFAULT '[]',\n", "")
+        conn = sqlite3.connect(self.home / "ledger.db")
+        conn.executescript(old_schema)
+        conn.close()
+        migrated = dream.open_ledger()
+        event_columns = {row["name"] for row in migrated.execute("PRAGMA table_info(events)")}
+        merge_columns = {row["name"] for row in migrated.execute("PRAGMA table_info(merge_snapshots)")}
+        migrated.close()
+        self.assertIn("actor", event_columns)
+        self.assertIn("redirected_ids", merge_columns)
+
     def test_read_does_not_create_a_missing_ledger(self):
         code, _, error = self.cli("dashboard", ok=False)
         self.assertEqual(code, 2)
@@ -598,6 +617,77 @@ class DashboardTest(DreamTestCase):
         self.assertEqual(result["new_rules"], [])
         self.cli("score", "--ready-repeats", "1", "--ready-sessions", "1")
         self.assertEqual((self.rule()["status"], self.rule()["repeat_count"]), ("retired", 2))
+
+    def test_dashboard_returns_run_metrics_pending_push_and_attention(self):
+        rule_id = self.add_rule(1)
+        self.cli("promote", "--rule-id", str(rule_id), "--via", "instructions", "--force")
+        self.cli("render-instructions", "--target", str(self.instructions), "--cap", "0")
+        dashboard = self.cli("--now", "2026-12-16T00:00:00Z", "dashboard")[1][0]
+        self.assertTrue(dashboard["pending_push"])
+        self.assertEqual(dashboard["pending_render"]["rules"], {})
+        self.assertEqual([item["id"] for item in dashboard["render_overflow"]], [rule_id])
+        self.assertEqual(dashboard["corrections_per_day"], {"count": 1, "days": 14, "rate": 0.1})
+        self.assertEqual(dashboard["attention"][0]["reason"], "overflow")
+
+    def test_dashboard_events_keep_actor_and_rewrite_before_and_after(self):
+        self.add_rule(1)
+        self.cli(
+            "strengthen", "--rule-id", "1", "--if-current", "candidate:1", "--via", "instructions",
+            "--rule-text", "Use spaces for every indentation.", "--actor", "dashboard",
+        )
+        dashboard = self.cli("dashboard")[1][0]
+        edited = next(event for event in dashboard["events"] if event["kind"] == "edited")
+        self.assertEqual(edited["actor"], "dashboard")
+        self.assertEqual(edited["data"]["before"], "Follow rule 1.")
+        self.assertEqual(edited["data"]["after"], "Use spaces for every indentation.")
+
+    def test_merge_history_can_be_undone_without_losing_corrections(self):
+        source_id = self.add_rule(1)
+        target_id = self.add_rule(2)
+        self.cli("merge", "--from-id", str(source_id), "--into-id", str(target_id))
+        dashboard = self.cli("dashboard")[1][0]
+        merge = dashboard["merges"][0]
+        self.assertEqual((merge["source_id"], merge["target_id"]), (source_id, target_id))
+        self.assertEqual(merge["correction_count"], 1)
+        self.assertEqual(
+            (self.rule(source_id)["status"], self.rule(source_id)["merged_into"]),
+            ("merged", target_id),
+        )
+
+        self.cli(
+            "unmerge", "--merge-id", str(merge["id"]),
+            "--if-current", "merged:1,candidate:1", "--actor", "dashboard",
+        )
+        self.assertEqual(
+            (self.rule(source_id)["status"], self.rule(source_id)["merged_into"]),
+            ("candidate", None),
+        )
+        conn = sqlite3.connect(self.home / "ledger.db")
+        owners = conn.execute(
+            "SELECT rule_id, COUNT(*) FROM corrections GROUP BY rule_id ORDER BY rule_id"
+        ).fetchall()
+        conn.close()
+        self.assertEqual(owners, [(source_id, 1), (target_id, 1)])
+        dashboard = self.cli("dashboard")[1][0]
+        self.assertIsNotNone(dashboard["merges"][0]["undone_at"])
+        undone = next(event for event in dashboard["events"] if event["kind"] == "unmerged")
+        self.assertEqual(undone["actor"], "dashboard")
+
+    def test_unmerge_rejects_stale_target_revision(self):
+        source_id = self.add_rule(1)
+        target_id = self.add_rule(2)
+        self.cli("merge", "--from-id", str(source_id), "--into-id", str(target_id))
+        merge_id = self.cli("dashboard")[1][0]["merges"][0]["id"]
+        self.cli(
+            "strengthen", "--rule-id", str(target_id), "--via", "instructions",
+            "--rule-text", "Update the target rule.",
+        )
+        code, _, error = self.cli(
+            "unmerge", "--merge-id", str(merge_id), "--if-current", "merged:1,candidate:1", ok=False,
+        )
+        self.assertEqual(code, 2)
+        self.assertIn("changed", error)
+        self.assertEqual(self.rule(source_id)["status"], "merged")
 
 
 class RenderTest(DreamTestCase):
@@ -710,11 +800,21 @@ class ReportTest(DreamTestCase):
         _, lines, _ = self.cli("--now", "2026-12-04T01:00:00Z", "report", "--note", "store_memory was not available.")
         report = Path(lines[0]["report"]).read_text()
         rules = Path(lines[0]["rules"]).read_text()
-        self.assertIn("Ready to promote", report)
+        self.assertIn("Ready. User rules wait for your Promote action.", report)
         self.assertIn("store_memory was not available.", report)
         self.assertIn("Heal rate: not known yet", report)
         self.assertIn("## Pending promotion", rules)
         self.assertIn("Indent code with spaces. Never use tab characters.", rules)
+        self.assertTrue(report.startswith("# 1 decision waits\n"))
+        self.assertIn("- Pairs judged: 3", report)
+        self.assertIn("- Corrections: 3", report)
+        self.assertIn("- Healed: 0", report)
+        dashboard = self.cli("dashboard")[1][0]
+        self.assertEqual(
+            (dashboard["last_run"]["pairs_judged"], dashboard["last_run"]["corrections"],
+             dashboard["last_run"]["new_rules"]),
+            (3, 3, 1),
+        )
 
 
 if __name__ == "__main__":

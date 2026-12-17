@@ -71,8 +71,10 @@ reply and your message. A dotfiles link opens the commit on GitHub. Select
 **Back** to return to the same position. Choose:
 
 - **Promote** to skip the repeat threshold. A user rule goes into the queue
-  for the next nightly dotfiles update. A repository proposal can be marked
-  applied after you change that repository.
+  for the next nightly dotfiles update. A repository rule becomes a proposal.
+- **I added this rule** only after you add the rule to the repository's
+  Copilot instructions. Select **Start 14-day check** to mark the rule active.
+  Dream checks new sessions for the same correction. It does not edit the repository.
 - **Edit** to change the text. An edit to a user rule already in effect goes
   back into the queue. It does not start a new check until the push succeeds.
 - **Reject** to retire the rule. Dream keeps its history. The next nightly

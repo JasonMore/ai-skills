@@ -5,6 +5,7 @@ const filter = byId("filter");
 const feedback = byId("feedback");
 const ruleList = byId("rules");
 const priority = ["weak", "ready", "candidate", "queued", "proposed", "active", "healed", "retired"];
+const proposalLabel = "I added this rule";
 const count = (n, noun) => `${n} ${noun}${n === 1 ? "" : "s"}`;
 const date = value => value ? new Date(value).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "Unknown date";
 const shortDate = value => value ? new Date(value).toLocaleDateString(undefined, { month: "short", day: "numeric" }) : "Unknown date";
@@ -162,8 +163,10 @@ function makeSelection(rule, action) {
     const editing = action === "edit";
     const rejecting = action === "reject";
     const applying = action === "apply";
-    const label = { edit: "Edit", reject: "Reject", apply: "Mark applied", promote: "Promote" }[action];
-    byId("action-title").textContent = editing || rejecting ? `${label} rule #${rule.id}${editing ? "" : "?"}` : `${label} rule #${rule.id}?`;
+    const label = { edit: "Edit", reject: "Reject", apply: `Start ${data.healing.days}-day check`, promote: "Promote" }[action];
+    byId("action-title").textContent = applying
+        ? `Did you add rule #${rule.id} to ${rule.scope}?`
+        : `${label} rule #${rule.id}${editing ? "" : "?"}`;
     byId("selected").textContent = editing ? rule.title : rule.rule_text;
     byId("editor").hidden = !editing;
     byId("text").disabled = !editing;
@@ -176,7 +179,7 @@ function makeSelection(rule, action) {
     if (rejecting) {
         explanation = "Dream will retire this rule and keep its history. The next nightly run removes it from the instructions.";
     } else if (applying) {
-        explanation = `Confirm that you applied this proposal in ${rule.scope}. Dream will start its 14-day check now.`;
+        explanation = "Dream will mark this rule active and check new sessions for the same correction. It will not edit the repository.";
     } else if (editing) {
         explanation = ["candidate", "ready"].includes(rule.status)
             ? `This changes the text only. The rule stays ${rule.status}.`
@@ -232,10 +235,14 @@ function comparisonBlock(label, title, text) {
     return block;
 }
 
+function proposalHelp(rule) {
+    return `Dream does not edit ${rule.scope}. After you add this rule to its Copilot instructions, confirm here to start a ${data.healing.days}-day check.`;
+}
+
 function decisionReason(item, rule) {
     if (item.reason === "ready") return element("span", correctionLink(rule.corrections), " in ", sessionLink(rule),
         ". Promote adds this exact text at the next nightly run.");
-    if (item.reason === "proposal") return `Apply this proposal in ${rule.scope}, then mark it applied here.`;
+    if (item.reason === "proposal") return proposalHelp(rule);
     if (item.reason === "repeated_weak") return element("span", drill(`${rule.weak_count} failed checks`,
         () => showChecks("weak", rule.id)), ". Review this rule before another rewrite.");
     return "The instructions file is full. It does not include this rule.";
@@ -272,7 +279,7 @@ function renderAttention(focusNext = false) {
         node.querySelector(".rule-text").textContent = rule.rule_text;
         const actions = node.querySelector(".actions");
         if (item.reason === "ready") actions.append(actionButton("Promote", "promote", true));
-        if (item.reason === "proposal") actions.append(actionButton("Mark applied", "apply", true));
+        if (item.reason === "proposal") actions.append(actionButton(proposalLabel, "apply", true));
         if (item.reason !== "overflow" && item.reason !== "repeated_weak" && item.reason !== "proposal" && item.reason !== "ready") {
             actions.append(actionButton("Review", "edit", true));
         }
@@ -554,7 +561,10 @@ function addCorrection(item, correction) {
 function addRuleActions(container, rule) {
     if (rule.status === "retired") return;
     if (rule.scope !== "user" && rule.status === "proposed") {
-        container.append(actionButton("Mark applied", "apply", true));
+        const help = element("p", proposalHelp(rule));
+        help.className = "muted proposal-help";
+        container.before(help);
+        container.append(actionButton(proposalLabel, "apply", true));
     } else if (["candidate", "ready"].includes(rule.status)) {
         container.append(actionButton("Promote", "promote", true));
     }
@@ -706,7 +716,7 @@ dialog.querySelector("form").addEventListener("submit", async event => {
         const messages = {
             queued: `Rule #${id} is queued for the next nightly dotfiles update.`,
             proposed: `Rule #${id} is proposed for ${result.scope || "the repository"}.`,
-            active: `Rule #${id} is marked applied and its check starts now.`,
+            active: `Rule #${id} is active. Dream started its ${data.healing.days}-day check.`,
             retired: `Rule #${id} is retired.`,
             unmerged: `Merge #${result.merge_id} was undone. Its corrections are restored.`,
         };

@@ -115,6 +115,7 @@ button:disabled { cursor: wait; opacity: .65; }
 .decision-copy p { margin-top: 5px; }
 .decision-copy .rule-text { color: var(--muted); }
 .decision .actions { justify-content: flex-end; }
+.decision .actions:has([data-action="apply"]) { grid-column: 1 / -1; justify-content: flex-start; }
 .decision .actions button { font-size: .9em; }
 .empty { padding: 8px 0; color: var(--muted); }
 .event {
@@ -160,6 +161,7 @@ details[open] summary::before { transform: translateY(-3px) rotate(45deg); }
 summary .badge { grid-area: 1 / 3; }
 .body { padding: 0 16px 16px; }
 .instruction { padding: 10px 0; }
+.proposal-help { margin-bottom: 8px; }
 .behavior { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px 14px; margin: 16px 0; }
 .behavior dt { font-weight: 600; }
 .corrections { list-style: none; padding: 0; }

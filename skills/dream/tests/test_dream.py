@@ -571,10 +571,42 @@ class DashboardTest(DreamTestCase):
         self.assertEqual((data["healing"]["active"], data["healing"]["rate"]), (1, None))
         first, second = data["rules"]
         self.assertEqual((first["scope"], first["status"], second["status"]), ("owner/repo", "retired", "active"))
-        self.assertEqual(first["corrections"], [{
-            "rule_id": 1, "ts": "2026-12-02T10:05:00Z", "session_id": "rule1", "user_text": CORRECTION,
-        }])
+        correction = first["corrections"][0]
+        self.assertEqual(correction, {
+            "rule_id": 1, "turn_id": 2, "ts": "2026-12-02T10:05:00Z", "session_id": "rule1",
+            "user_text": CORRECTION, "repository": "owner/repo",
+            "wrong_behavior": NEW_RULE["wrong_behavior"], "right_behavior": NEW_RULE["right_behavior"],
+        })
+        event = next(e for e in data["events"] if e["kind"] == "correction" and e["rule_id"] == 1)
+        self.assertEqual(event["turn_id"], correction["turn_id"])
+        push = next(e for e in data["events"] if e["kind"] == "pushed")
+        self.assertEqual(push["data"], {"ref": "abc123", "activated": [2]})
         self.assertEqual(second["corrections"][0]["session_id"], "rule2")
+
+    def test_turn_detail_reads_only_the_judged_exchange(self):
+        self.add_rule(1)
+        turn = self.cli("dashboard", "--turn-id", "2")[1][0]
+        self.assertEqual((turn["assistant"], turn["user_text"]), ("Done. I indented with tabs.", CORRECTION))
+        self.assertIn("did not judge", self.cli("dashboard", "--turn-id", "1", ok=False)[2])
+        with sqlite3.connect(self.store_file) as store:
+            store.execute("UPDATE turns SET session_id = 'other' WHERE id = 2")
+        self.assertIn("no longer matches", self.cli("dashboard", "--turn-id", "2", ok=False)[2])
+
+    def test_run_detail_respects_report_boundaries_and_actor(self):
+        self.add_rule(1)
+        self.cli("--now", "2026-12-04T00:00:00Z", "report")
+        first_id = self.cli("dashboard")[1][0]["last_run"]["id"]
+        self.cli("retire", "--rule-id", "1", "--actor", "dashboard")
+        self.cli("--now", "2026-12-05T00:00:00Z", "record", stdin=json.dumps([
+            {"turn_id": 1, "is_correction": False, "reason": "New request"},
+        ]))
+        self.cli("--now", "2026-12-06T00:00:00Z", "report")
+        last_id = self.cli("dashboard")[1][0]["last_run"]["id"]
+        first = self.cli("dashboard", "--run-id", str(first_id))[1][0]
+        last = self.cli("dashboard", "--run-id", str(last_id))[1][0]
+        self.assertEqual([e["kind"] for e in first["events"]], ["correction", "created"])
+        self.assertEqual(last["events"], [])
+        self.assertEqual(last["pairs"], [{"turn_id": 1, "is_correction": 0, "reason": "New request"}])
 
     def test_unchanged_text_does_not_restart_an_active_check(self):
         self.add_rule(1)
@@ -647,6 +679,8 @@ class DashboardTest(DreamTestCase):
         self.cli("merge", "--from-id", str(source_id), "--into-id", str(target_id))
         dashboard = self.cli("dashboard")[1][0]
         merge = dashboard["merges"][0]
+        self.assertEqual(dashboard["merged_rules"][0]["merged_into"], target_id)
+        self.assertEqual({c["turn_id"] for c in dashboard["rules"][0]["corrections"]}, {2, 4})
         self.assertEqual((merge["source_id"], merge["target_id"]), (source_id, target_id))
         self.assertEqual(merge["correction_count"], 1)
         self.assertEqual(

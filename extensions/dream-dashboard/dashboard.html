@@ -8,7 +8,7 @@
   <script defer src="dashboard.js"></script>
 </head>
 <body>
-  <main>
+  <main id="overview">
     <header>
       <svg viewBox="0 0 32 32" width="32" height="32" aria-hidden="true">
         <path fill="currentColor" d="M15 3a13 13 0 1 0 14 16A12 12 0 0 1 15 3Z"/>
@@ -36,10 +36,10 @@
         <div class="section-head"><h2 id="health-title">Is it working?</h2></div>
         <p id="measure" class="muted"></p>
         <div class="health-values">
-          <div><strong id="rate">N/A</strong><span>Heal rate</span></div>
-          <div><strong id="healed">0</strong><span>Healed</span></div>
-          <div><strong id="weak">0</strong><span>Weak</span></div>
-          <div><strong id="active">0</strong><span>Active</span></div>
+          <button type="button"><strong id="rate">N/A</strong><span>Heal rate</span></button>
+          <button type="button"><strong id="healed">0</strong><span>Healed</span></button>
+          <button type="button"><strong id="weak">0</strong><span>Weak</span></button>
+          <button type="button"><strong id="active">0</strong><span>Active</span></button>
         </div>
         <ol id="status-counts" class="status-counts"></ol>
         <p id="correction-rate" class="muted"></p>
@@ -50,7 +50,7 @@
           <h2 id="handled-title">Dream handled</h2>
           <span id="run-date" class="muted"></span>
         </div>
-        <p id="run-summary" class="muted"></p>
+        <div id="run-summary" class="muted"></div>
         <ol id="events" class="event-list"></ol>
         <p id="events-empty" class="empty" hidden></p>
         <button id="more-events" type="button" hidden></button>
@@ -66,6 +66,13 @@
       </section>
     </div>
     <footer id="through" class="muted"></footer>
+  </main>
+  <main id="detail" hidden>
+    <nav aria-label="Detail navigation">
+      <button id="back" type="button">Back</button>
+      <button id="home" type="button">Dashboard</button>
+    </nav>
+    <div id="evidence"></div>
   </main>
 
   <template id="decision">
@@ -99,7 +106,7 @@
         <p class="instruction"></p>
         <div class="timeline" hidden>
           <span class="timeline-label"></span>
-          <div class="timeline-track" role="img"></div>
+          <div class="timeline-track" role="group"></div>
         </div>
         <div class="actions"></div>
         <dl class="behavior">

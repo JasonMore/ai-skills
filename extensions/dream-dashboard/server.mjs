@@ -85,6 +85,10 @@ export async function startServer() {
             if (req.method === "GET" && route === "snapshot") {
                 return res.end(JSON.stringify(await snapshot()));
             }
+            const detail = /^(run|turn)\/(\d+)$/.exec(route);
+            if (req.method === "GET" && detail) {
+                return res.end(JSON.stringify(await dream("dashboard", `--${detail[1]}-id`, detail[2])));
+            }
             if (req.method === "POST" && route === "review") {
                 if (req.headers.origin !== `http://${host}` || req.headers["content-type"] !== "application/json") {
                     return res.writeHead(403).end();

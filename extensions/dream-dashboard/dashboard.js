@@ -11,6 +11,136 @@ const shortDate = value => value ? new Date(value).toLocaleDateString(undefined,
 let data;
 let selection;
 let showAllEvents = false;
+let rulesById;
+let corrections;
+const pages = [];
+const evidence = byId("evidence");
+
+function element(tag, ...content) {
+    const node = document.createElement(tag);
+    node.append(...content);
+    return node;
+}
+
+function drill(label, open) {
+    const button = element("button", label);
+    button.className = "drill";
+    button.type = "button";
+    button.addEventListener("click", open);
+    return button;
+}
+
+function inspect(title, ...content) {
+    const heading = element("h1", title);
+    heading.tabIndex = -1;
+    pages.push({ nodes: [...evidence.childNodes], focus: document.activeElement, scroll: window.scrollY });
+    byId("overview").hidden = true;
+    byId("detail").hidden = false;
+    byId("home").hidden = pages.length === 1;
+    evidence.replaceChildren(heading, ...content);
+    heading.focus();
+    window.scrollTo(0, 0);
+}
+
+function back(home = false) {
+    if (!pages.length) return;
+    const page = home ? pages.splice(0)[0] : pages.pop();
+    evidence.replaceChildren(...page.nodes);
+    byId("overview").hidden = pages.length > 0;
+    byId("detail").hidden = !pages.length;
+    byId("home").hidden = pages.length === 1;
+    page.focus.focus({ preventScroll: true });
+    window.scrollTo(0, page.scroll);
+}
+
+byId("back").addEventListener("click", () => back());
+byId("home").addEventListener("click", () => back(true));
+document.addEventListener("keydown", event => {
+    if (event.key === "Escape" && !dialog.open) back();
+});
+
+function entries(rows, render, empty) {
+    if (!rows.length) return element("p", empty);
+    const list = element("ul", ...rows.map(row => element("li", render(row))));
+    list.className = "entries";
+    return list;
+}
+
+function ruleLink(id, label) {
+    const rule = rulesById.get(id);
+    if (!rule) return `Rule #${id} (not in the ledger)`;
+    return drill(label || `#${id} ${rule.title}`, () => {
+        if (rule.merged_into) {
+            inspect(`Rule #${id}: ${rule.title}`, element("p", rule.rule_text),
+                element("p", "Corrections now belong to ", ruleLink(rule.merged_into), "."));
+            return;
+        }
+        inspect(`Rule #${id}: ${rule.title}`,
+            element("p", `${rule.status} · ${rule.scope} · `,
+                correctionLink(rule.corrections), " · ", sessionLink(rule)),
+            ruleBody(rule));
+    });
+}
+
+function showRules(title, rules) {
+    inspect(title, entries(rules, rule => element("div", ruleLink(rule.id),
+        element("p", `${rule.status} · ${rule.scope} · `, correctionLink(rule.corrections))), "No rules in this group."));
+}
+
+function sessionLink(rule) {
+    const sessions = [...new Set(rule.corrections.map(item => item.session_id))];
+    return drill(count(sessions.length, "session"), () => inspect(`Sessions for ${rule.title}`,
+        entries(sessions, id => element("div", id, element("p",
+            correctionLink(rule.corrections.filter(item => item.session_id === id)))), "No sessions recorded.")));
+}
+
+function correctionLink(items, label = count(items.length, "correction")) {
+    return drill(label, () => inspect(label, entries(items, item =>
+        element("div", turnLink(item.turn_id), ` · ${date(item.ts)} · `, ruleLink(item.rule_id),
+            element("p", excerpt(item.user_text))), "No corrections in this group.")));
+}
+
+function excerpt(words) {
+    const text = (words || "").replace(/\s+/g, " ").trim();
+    return text.length > 120 ? `${text.slice(0, 119)}…` : text;
+}
+
+function turnLink(id, label = `Turn ${id}`) {
+    return drill(label, async () => {
+        const correction = corrections.get(id);
+        const context = element("div", "Reading the local session…");
+        context.setAttribute("role", "status");
+        const saved = element("div");
+        if (correction) {
+            saved.append(ruleLink(correction.rule_id), element("h3", "Your correction"));
+            saved.append(element("blockquote", correction.user_text));
+            saved.append(eventComparison(["What went wrong", correction.wrong_behavior], ["What to do instead", correction.right_behavior]));
+        }
+        inspect(`Turn ${id}`, saved, context);
+        try {
+            const turn = await request(`turn/${id}`);
+            if (correction) saved.querySelector("blockquote").textContent = turn.user_text || correction.user_text;
+            else saved.append(element("h3", "Your message"), element("blockquote", turn.user_text));
+            context.replaceChildren(element("h3", "Previous Copilot reply"),
+                element("blockquote", turn.assistant || "No previous reply recorded."),
+                element("p", [date(turn.ts), turn.repository].filter(Boolean).join(" · ")),
+                element("p", "Session ", element("code", turn.session_id)));
+        } catch (error) {
+            context.replaceChildren(element("p", `Cannot read the original exchange. ${error.message}`));
+            if (correction) context.append(element("p", `${date(correction.ts)} · ${correction.session_id}`));
+        }
+    });
+}
+
+function commitLink(ref) {
+    if (!/^[0-9a-f]{7,40}$/i.test(ref)) return ref || "No commit recorded.";
+    const link = element("a", `dotfiles ${ref.slice(0, 7)}`);
+    link.href = `https://github.com/JasonMore/dotfiles/commit/${ref}`;
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    link.title = `Open commit ${ref} on GitHub`;
+    return link;
+}
 
 async function request(path, options) {
     const response = await fetch(path, options);
@@ -103,10 +233,17 @@ function comparisonBlock(label, title, text) {
 }
 
 function decisionReason(item, rule) {
-    if (item.reason === "ready") return `${count(rule.repeat_count, "correction")} in ${count(rule.session_count, "session")}. Promote adds this exact text at the next nightly run.`;
+    if (item.reason === "ready") return element("span", correctionLink(rule.corrections), " in ", sessionLink(rule),
+        ". Promote adds this exact text at the next nightly run.");
     if (item.reason === "proposal") return `Apply this proposal in ${rule.scope}, then mark it applied here.`;
-    if (item.reason === "repeated_weak") return `This rule failed ${rule.weak_count} times. Review it before another rewrite.`;
-    return "This rule is over the 30-rule limit. It is not in the instructions file.";
+    if (item.reason === "repeated_weak") return element("span", drill(`${rule.weak_count} failed checks`,
+        () => showChecks("weak", rule.id)), ". Review this rule before another rewrite.");
+    return "The instructions file is full. It does not include this rule.";
+}
+
+function decisionLink() {
+    return drill(count(data.attention.length, "decision"), () => showRules("Needs you",
+        data.attention.map(item => rulesById.get(item.id)).filter(Boolean)));
 }
 
 function renderAttention(focusNext = false) {
@@ -117,21 +254,21 @@ function renderAttention(focusNext = false) {
     });
     const ruleMap = new Map(data.rules.map(rule => [rule.id, rule]));
     container.replaceChildren();
-    byId("needs-count").textContent = items.length ? count(items.length, "decision") : "";
+    byId("needs-count").replaceChildren(items.length ? decisionLink() : "");
     byId("needs-empty").hidden = items.length > 0;
     byId("needs-empty").textContent = items.length
         ? ""
         : "No decisions wait. Dream keeps checking new turns and live rules.";
 
-    for (const item of items.slice(0, 10)) {
+    for (const item of items) {
         const rule = ruleMap.get(item.id);
         if (!rule) continue;
         const node = document.getElementById("decision").content.firstElementChild.cloneNode(true);
         const badge = node.querySelector(".badge");
         badge.textContent = item.reason === "repeated_weak" ? "Review" : item.reason;
         badge.dataset.status = item.reason;
-        node.querySelector(".title").textContent = `#${rule.id} ${rule.title}`;
-        node.querySelector(".reason").textContent = decisionReason(item, rule);
+        node.querySelector(".title").append(ruleLink(rule.id));
+        node.querySelector(".reason").append(decisionReason(item, rule));
         node.querySelector(".rule-text").textContent = rule.rule_text;
         const actions = node.querySelector(".actions");
         if (item.reason === "ready") actions.append(actionButton("Promote", "promote", true));
@@ -149,14 +286,8 @@ function renderAttention(focusNext = false) {
         }
         container.append(node);
     }
-    if (items.length > 10) {
-        const more = document.createElement("li");
-        more.className = "muted";
-        more.textContent = `${items.length - 10} more decisions. Search below to find a rule.`;
-        container.append(more);
-    }
     if (focusNext) {
-        const firstAction = container.querySelector("button");
+        const firstAction = container.querySelector(".actions button");
         (firstAction || byId("needs-title")).focus();
     }
 }
@@ -168,27 +299,39 @@ function renderStatusline() {
         byId("statusline").textContent = "The last dotfiles update needs attention.";
         byId("queued-note").hidden = false;
         byId("queued-note").textContent = "Read ~/.copilot/dream/report.md for the failed step, then refresh here.";
-    } else if (waiting) {
-        byId("statusline").textContent = `${count(waiting, "decision")} ${waiting === 1 ? "waits" : "wait"}.`;
-        byId("queued-note").hidden = !data.queued_rules.length;
-        byId("queued-note").textContent = data.queued_rules.length
-            ? `${count(data.queued_rules.length, "approved rule")} will push in the next nightly run.`
-            : "";
-    } else {
-        byId("statusline").textContent = `Nothing needs you. ${nextCheckText()}`;
-        byId("queued-note").hidden = !data.queued_rules.length;
-        byId("queued-note").textContent = data.queued_rules.length
-            ? `${count(data.queued_rules.length, "approved rule")} will push in the next nightly run.`
-            : "";
+        return;
     }
+    const status = byId("statusline");
+    if (waiting) status.replaceChildren(decisionLink(), waiting === 1 ? " waits." : " wait.");
+    else status.replaceChildren("Nothing needs you. ", drill(nextCheckText(), () => showChecks()));
+    const queued = data.queued_rules.length;
+    byId("queued-note").hidden = !queued;
+    byId("queued-note").replaceChildren(drill(count(queued, "approved rule"), () => showStatus("queued")),
+        " will push in the next nightly run.");
 }
 
 function nextCheckText() {
-    const live = data.rules.filter(rule => ["active", "weak", "healed"].includes(rule.status) && rule.active_since);
-    if (!live.length) return "The first 14-day check starts after your first push.";
+    const live = data.rules.filter(rule => rule.status === "active" && rule.active_since);
+    if (!live.length) return "No checks in progress.";
     const due = live.map(rule => Date.parse(rule.active_since) + data.healing.days * 86400000);
     const days = Math.max(0, Math.ceil((Math.min(...due) - Date.now()) / 86400000));
     return `Next check ends in ${count(days, "day")}.`;
+}
+
+function showStatus(status) {
+    showRules(`${status[0].toUpperCase()}${status.slice(1)} rules`, data.rules.filter(rule => rule.status === status));
+}
+
+function showChecks(kind, id) {
+    const checks = data.checks.filter(event => (!kind || event.kind === kind) && (!id || event.rule_id === id));
+    const title = kind === "weak" ? "Weak checks" : kind === "healed" ? "Healed checks" : "How healing works";
+    const active = data.rules.filter(rule => rule.status === "active" && (!id || rule.id === id));
+    const content = [element("p", `A check ends when a correction repeats or Dream scans ${data.healing.days} days without a repeat. The heal rate is the share of completed checks without a repeat.`)];
+    if (!kind) {
+        content.push(element("h3", "Checks in progress"), entries(active, rule =>
+            element("div", ruleLink(rule.id), ` · Live since ${date(rule.active_since)}`), "No active checks."));
+    }
+    inspect(title, ...content, element("h3", "Completed checks"), eventList(checks, "No matching checks have finished."));
 }
 
 function renderHealth() {
@@ -197,39 +340,83 @@ function renderHealth() {
     byId("healed").textContent = data.healing.healed;
     byId("weak").textContent = data.healing.weak;
     byId("active").textContent = data.healing.active;
-    byId("measure").textContent = data.healing.rate === null
-        ? `No completed checks yet. A rule heals after ${data.healing.days} days without another correction.`
-        : `Heal rate uses completed checks. Active rules are still in their ${data.healing.days}-day check.`;
+    byId("rate").parentElement.onclick = () => showChecks();
+    byId("healed").parentElement.onclick = () => showChecks("healed");
+    byId("weak").parentElement.onclick = () => showChecks("weak");
+    byId("active").parentElement.onclick = () => showStatus("active");
+    byId("measure").replaceChildren(data.healing.rate === null ? "No completed checks yet. " : "Heal rate uses completed checks. ",
+        drill(`How the ${data.healing.days}-day check works`, () => showChecks()));
     const statusNames = ["candidate", "ready", "queued", "proposed", "active", "healed", "weak", "retired"];
     byId("status-counts").replaceChildren(...statusNames
         .filter(status => counts[status])
         .map(status => {
             const item = document.createElement("li");
             item.dataset.status = status;
-            item.textContent = `${status}: ${counts[status]}`;
+            item.append(drill(`${status}: ${counts[status]}`, () => showStatus(status)));
             return item;
         }));
-    byId("correction-rate").textContent =
-        `${data.corrections_per_day.rate} corrections per day over the last ${data.corrections_per_day.days} days.`;
+    const recent = [...corrections.values()].filter(item => item.ts >= data.correction_cutoff);
+    byId("correction-rate").replaceChildren(correctionLink(recent,
+        `${data.corrections_per_day.rate} corrections per day over the last ${data.corrections_per_day.days} days`));
+}
+
+const runMetrics = [
+    ["pairs_judged", "pair", null], ["corrections", "correction", "correction"],
+    ["new_rules", "new rule", "created"], ["merges", "merge", "merged"],
+    ["rewrites", "rewrite", "strengthened"], ["pushes", "push", "pushed"],
+    ["healed", "healed check", "healed"], ["weak", "weak check", "weak"],
+];
+
+function runCounts(run, id) {
+    const summary = element("div");
+    summary.className = "run-counts";
+    for (const [key, noun, kind] of runMetrics) {
+        const n = run[key] || 0;
+        const label = `${n} ${noun}${n === 1 ? "" : noun === "push" ? "es" : "s"}${kind ? "" : " judged"}`;
+        summary.append(drill(label, async () => {
+            const body = element("div", "Loading report…");
+            body.setAttribute("role", "status");
+            inspect(label, element("p", `Report from ${date(run.at)}`), body);
+            try {
+                const { events, pairs } = await request(`run/${id}`);
+                if (kind) {
+                    body.replaceChildren(eventList(events.filter(event => event.kind === kind), "None in this report."));
+                } else if (pairs) {
+                    body.replaceChildren(element("p", "Each pair contains your message and the previous Copilot reply."),
+                        entries(pairs, pair => element("div", turnLink(pair.turn_id), " · ",
+                            pair.is_correction ? "Correction" : pair.reason || "Not a correction"), "No pairs in this report."));
+                } else {
+                    body.replaceChildren(element("p", "The ledger cannot match every pair to this report. These corrections have a recorded event."),
+                        eventList(events.filter(event => event.kind === "correction"), "No corrections in this report."));
+                }
+            } catch (error) {
+                body.textContent = `Cannot read this report. ${error.message}`;
+            }
+        }));
+    }
+    return summary;
+}
+
+function eventList(events, empty) {
+    return entries(events, event => element("div", element("time", date(event.ts)), eventText(event)));
 }
 
 function renderEvents() {
     const container = byId("events");
     const events = (data.events || []).filter(event =>
-        !(event.kind === "run_summary" && event.ts === data.last_run?.at)
+        event.id !== data.last_run?.id
     );
     const visible = showAllEvents ? events : events.slice(0, 30);
     container.replaceChildren();
     byId("run-summary").replaceChildren();
     byId("run-date").textContent = "";
     if (data.last_run) {
-        byId("run-date").textContent = shortDate(data.last_run.at);
-        const summary = document.createElement("p");
-        summary.textContent = `${count(data.last_run.pairs_judged || 0, "pair")} judged · ${count(data.last_run.corrections || 0, "correction")} · ${count(data.last_run.new_rules || 0, "new rule")} · ${count(data.last_run.merges || 0, "merge")} · ${count(data.last_run.rewrites || 0, "rewrite")} · ${count(data.last_run.pushes || 0, "push")} · ${count(data.last_run.healed || 0, "healed")} · ${count(data.last_run.weak || 0, "weak")}`;
-        byId("run-summary").append(summary);
+        byId("run-date").append(drill(shortDate(data.last_run.at), () => inspect(
+            `Nightly report · ${date(data.last_run.at)}`, runCounts(data.last_run, data.last_run.id),
+            ...data.last_run.notes.map(note => element("p", note)))));
+        byId("run-summary").append(runCounts(data.last_run, data.last_run.id));
         for (const note of data.last_run.notes || []) {
             const item = document.createElement("p");
-            item.className = "failure";
             item.textContent = note;
             byId("run-summary").append(item);
         }
@@ -240,7 +427,12 @@ function renderEvents() {
     for (const event of visible) {
         const node = document.getElementById("event").content.firstElementChild.cloneNode(true);
         node.querySelector("time").dateTime = event.ts;
-        node.querySelector("time").textContent = date(event.ts);
+        node.querySelector("time").append(drill(date(event.ts), () => {
+            const minute = event.ts.slice(0, 16);
+            const group = events.filter(item => item.ts.startsWith(minute));
+            inspect(date(event.ts), element("p", "Activity recorded in this minute, newest first. Select a turn for the original exchange."),
+                eventList(group, "No recorded activity."));
+        }));
         node.querySelector(".event-content").replaceWith(eventText(event));
         if (event.kind === "merged") {
             const merge = mergesByEvent.get(event.id);
@@ -265,33 +457,46 @@ function renderEvents() {
 }
 
 function eventText(event) {
-    const rule = event.rule_id ? `#${event.rule_id}` : "Dream";
     const details = event.data || {};
     const line = document.createElement("p");
-    const message = {
-        created: `New rule ${rule}: ${event.detail || ""}`,
-        correction: `Correction linked to ${rule}. ${event.detail || ""}`,
-        ready: `Rule ${rule} is ready for review.`,
-        queued: `Rule ${rule} is queued for the next instructions update.`,
-        proposed: `Rule ${rule} is proposed for review.`,
-        active: `Rule ${rule} is active.`,
-        promoted: `Rule ${rule} is live. ${event.detail || ""}`,
-        weak: `Rule ${rule} is weak. ${event.detail || ""}`,
-        healed: `Rule ${rule} healed. ${event.detail || ""}`,
-        retired: `Rule ${rule} was retired.`,
-        merged: `Rule #${details.source} merged into #${details.target}.`,
-        unmerged: `Merge #${details.merge_id} was undone.`,
-        edited: `Rule ${rule} was edited.`,
-        strengthened: `Rule ${rule} was rewritten.`,
-        pushed: `Dotfiles update pushed. ${details.ref || ""}`,
-        run_summary: "Nightly pass",
-        init: `Dream started at watermark ${event.detail || ""}`,
-        rewind: `Scan watermark moved back. ${event.detail || ""}`,
-    }[event.kind] || `${event.kind}: ${event.detail || ""}`;
+    const label = {
+        created: "New rule", ready: "Ready for review", queued: "Queued for the next instructions update",
+        proposed: "Proposed for review", active: "Active", promoted: "Now live", weak: "Correction repeated",
+        healed: "Check passed", retired: "Retired", edited: "Edited", strengthened: "Rewritten",
+    }[event.kind];
     const text = document.createElement("div");
     text.className = "event-content";
-    line.textContent = message;
     text.append(line);
+    if (label) {
+        line.append(`${label}: `, ruleLink(event.rule_id));
+        if (event.kind === "promoted" && event.detail?.startsWith("instructions ")) {
+            line.append(" · ", commitLink(event.detail.slice("instructions ".length)));
+        } else if (["ready", "weak", "healed"].includes(event.kind) && event.detail) {
+            line.append(" · ", ruleLink(event.rule_id, event.detail));
+        }
+    } else if (event.kind === "correction") {
+        const correction = corrections.get(event.turn_id);
+        line.append(event.turn_id ? turnLink(event.turn_id) : "Correction", " linked to ", ruleLink(event.rule_id));
+        if (correction) {
+            const quote = element("p", excerpt(correction.user_text));
+            quote.className = "excerpt";
+            text.append(quote);
+        }
+    } else if (event.kind === "pushed") {
+        line.append("Updated Copilot instructions · ", commitLink(details.ref));
+        for (const id of details.activated || []) text.append(element("p", "Activated ", ruleLink(id)));
+    } else if (event.kind === "merged" || event.kind === "unmerged") {
+        line.append(ruleLink(details.source), event.kind === "merged" ? " merged into " : " restored from ", ruleLink(details.target));
+    } else if (event.kind === "run_summary") {
+        line.textContent = "Nightly report";
+        text.append(runCounts(details, event.id));
+    } else if (event.kind === "init" || event.kind === "rewind") {
+        line.append(drill(event.kind === "init" ? "Started scanning local sessions" : "Reopened earlier turns for review",
+            () => inspect("Scan position", element("p", "The watermark is the last turn Dream scanned. Moving it back keeps past judgments."),
+                element("p", event.detail))));
+    } else {
+        line.textContent = `${event.kind}: ${event.detail || ""}`;
+    }
     if (event.actor === "dashboard") {
         const actor = document.createElement("p");
         actor.className = "muted";
@@ -305,11 +510,6 @@ function eventText(event) {
         ));
     } else if (["edited", "strengthened"].includes(event.kind)) {
         text.append(eventComparison(["Before", details.before], ["After", details.after]));
-    } else if (event.kind === "run_summary") {
-        const summary = document.createElement("p");
-        summary.className = "muted";
-        summary.textContent = `${count(details.pairs_judged || 0, "pair")} judged · ${count(details.corrections || 0, "correction")} · ${count(details.new_rules || 0, "new rule")} · ${count(details.merges || 0, "merge")} · ${count(details.rewrites || 0, "rewrite")} · ${count(details.pushes || 0, "push")} · ${count(details.healed || 0, "healed")} · ${count(details.weak || 0, "weak")}`;
-        text.append(summary);
     }
     return text;
 }
@@ -376,21 +576,44 @@ function addTimeline(container, rule) {
     const livePosition = ((liveAt - start) / span) * 100;
     const track = container.querySelector(".timeline-track");
     track.style.setProperty("--live-position", `${livePosition}%`);
-    track.setAttribute("aria-label", `Rule went live ${date(rule.active_since)}. Corrections after the line are recurrences.`);
+    track.setAttribute("aria-label", `Rule went live ${date(rule.active_since)}. Select a point to read the exchange.`);
     for (const correction of rule.corrections) {
         const timestamp = Date.parse(correction.ts);
         if (!Number.isFinite(timestamp)) continue;
-        const dot = document.createElement("span");
+        const dot = turnLink(correction.turn_id, "");
         const afterLive = timestamp > liveAt;
         dot.className = `timeline-dot${afterLive ? " after-live" : " live-point"}`;
         dot.style.left = `${((timestamp - start) / span) * 100}%`;
         dot.title = `${date(correction.ts)}${afterLive ? ", after rule went live" : ", before rule went live"}`;
+        dot.setAttribute("aria-label", `Turn ${correction.turn_id}, ${dot.title}`);
         track.append(dot);
     }
     const due = liveAt + data.healing.days * 86400000;
     const days = Math.max(0, Math.ceil((due - Date.now()) / 86400000));
-    container.querySelector(".timeline-label").textContent =
-        `Live ${shortDate(rule.active_since)} · ${days ? count(days, "day") + " until check" : "14-day check due"}`;
+    const state = rule.status === "active" ? (days ? count(days, "day") + " until check" : "Check due") : rule.status;
+    container.querySelector(".timeline-label").append(
+        drill(`Live ${shortDate(rule.active_since)} · ${state}`, () => showChecks(null, rule.id)));
+}
+
+function ruleBody(rule, body = byId("rule").content.querySelector(".body").cloneNode(true)) {
+    const find = selector => body.querySelector(selector);
+    find(".instruction").textContent = rule.rule_text;
+    if (rule.promoted_via === "instructions" && rule.promoted_ref) {
+        find(".instruction").append(" · ", commitLink(rule.promoted_ref));
+    }
+    find(".wrong").textContent = rule.wrong_behavior;
+    find(".right").textContent = rule.right_behavior;
+    addTimeline(body, rule);
+    addRuleActions(find(".actions"), rule);
+    for (const correction of rule.corrections) {
+        const when = element("time", turnLink(correction.turn_id, date(correction.ts)));
+        when.dateTime = correction.ts;
+        const item = element("li", turnLink(correction.turn_id), " · ", when);
+        addCorrection(item, correction);
+        item.append("Session ", element("code", correction.session_id));
+        find(".corrections").append(item);
+    }
+    return body;
 }
 
 function renderRules(focusId) {
@@ -408,24 +631,9 @@ function renderRules(focusId) {
         find(".rule-title").textContent = rule.title;
         find(".badge").textContent = rule.status;
         find(".badge").dataset.status = rule.status;
-        find(".meta").textContent = `#${rule.id} · ${rule.scope} · ${count(rule.repeat_count, "correction")} · ${count(rule.session_count, "session")}`;
-        find(".instruction").textContent = rule.rule_text;
-        find(".wrong").textContent = rule.wrong_behavior;
-        find(".right").textContent = rule.right_behavior;
-        addTimeline(details, rule);
-        addRuleActions(find(".actions"), rule);
-        for (const correction of rule.corrections) {
-            const item = document.createElement("li");
-            const when = document.createElement("time");
-            when.dateTime = correction.ts;
-            when.textContent = date(correction.ts);
-            const session = document.createElement("code");
-            session.textContent = correction.session_id;
-            item.append(when);
-            addCorrection(item, correction);
-            item.append("Session ", session);
-            find(".corrections").append(item);
-        }
+        find(".meta").append(ruleLink(rule.id, `#${rule.id}`), ` · ${rule.scope} · `,
+            correctionLink(rule.corrections), " · ", sessionLink(rule));
+        ruleBody(rule, find(".body"));
         nodes.push(details);
     }
     ruleList.replaceChildren(...nodes);
@@ -439,8 +647,11 @@ function renderRules(focusId) {
 }
 
 function renderAll(focusNext = false) {
-    const total = data.rules.reduce((sum, rule) => sum + rule.corrections.length, 0);
-    byId("counts").textContent = `${count(data.rules.length, "rule")} · ${count(total, "correction")}`;
+    rulesById = new Map([...data.rules, ...data.merged_rules].map(rule => [rule.id, rule]));
+    const items = data.rules.flatMap(rule => rule.corrections).sort((a, b) => b.ts.localeCompare(a.ts));
+    corrections = new Map(items.map(item => [item.turn_id, item]));
+    byId("counts").replaceChildren(drill(count(data.rules.length, "rule"), () => showRules("All rules", data.rules)),
+        " · ", correctionLink(items));
     byId("through").textContent = data.scanned_through ? `Local turns through ${date(data.scanned_through)}` : "No turns have been scanned.";
     renderStatusline();
     renderAttention(focusNext);
@@ -490,6 +701,7 @@ dialog.querySelector("form").addEventListener("submit", async event => {
             }),
         });
         dialog.close();
+        back(true);
         const id = selection.id;
         const messages = {
             queued: `Rule #${id} is queued for the next nightly dotfiles update.`,

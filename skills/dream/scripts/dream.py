@@ -1107,7 +1107,69 @@ def decision_items(ledger):
     return items
 
 
-def do_dashboard(now):
+def dashboard_events(ledger, where="1", params=(), limit=""):
+    columns = {row["name"] for row in ledger.execute("PRAGMA table_info(events)")}
+    actor = "actor" if "actor" in columns else "'nightly' AS actor"
+    rows = ledger.execute(
+        f"SELECT id, ts, rule_id, kind, detail, {actor} FROM events WHERE {where} ORDER BY id DESC {limit}",
+        params,
+    )
+    for row in rows:
+        event = dict(row)
+        if event["kind"] in ("edited", "strengthened", "merged", "unmerged", "run_summary", "pushed"):
+            try:
+                event["data"] = json.loads(event["detail"] or "{}")
+            except json.JSONDecodeError:
+                event["data"] = {}
+        elif event["kind"] == "correction":
+            match = re.fullmatch(r"turn (\d+)", event["detail"] or "")
+            if match:
+                event["turn_id"] = int(match[1])
+        yield event
+
+
+def dashboard_run(ledger, run_id):
+    run = ledger.execute(
+        "SELECT ts, detail FROM events WHERE kind = 'run_summary' AND id = ?", (run_id,)
+    ).fetchone()
+    if not run:
+        raise DreamError("Nightly report not found. Refresh the dashboard.")
+    previous = ledger.execute(
+        "SELECT id, ts FROM events WHERE kind = 'run_summary' AND id < ? ORDER BY id DESC LIMIT 1", (run_id,)
+    ).fetchone()
+    events = [
+        event for event in dashboard_events(ledger, "id > ? AND id < ?", (previous["id"] if previous else 0, run_id))
+        if event["actor"] == "nightly"
+    ]
+    pairs = [dict(row) for row in ledger.execute(
+        "SELECT turn_id, is_correction, reason FROM judgments WHERE judged_at > ? AND judged_at <= ? "
+        "ORDER BY is_correction DESC, turn_id DESC", (previous["ts"] if previous else "", run["ts"])
+    )]
+    # Older reports have only second-resolution timestamps, not individual judgment IDs.
+    if (len(pairs) != json.loads(run["detail"])["pairs_judged"]
+            or {p["turn_id"] for p in pairs if p["is_correction"]}
+            != {e.get("turn_id") for e in events if e["kind"] == "correction"}):
+        pairs = None
+    return {"events": events, "pairs": pairs}
+
+
+def dashboard_turn(ledger, turn_id, session_store):
+    judgment = ledger.execute("SELECT * FROM judgments WHERE turn_id = ?", (turn_id,)).fetchone()
+    if not judgment:
+        raise DreamError("Dream did not judge this turn.")
+    with open_store(store_path(session_store)) as store:
+        row, _ = fetch_turn(store, turn_id)
+        if row["session_id"] != judgment["session_id"] or row["turn_index"] != judgment["turn_index"]:
+            raise DreamError("This turn no longer matches the local session.")
+        previous = previous_turn(store, row["session_id"], row["turn_index"])
+        return {
+            "session_id": row["session_id"], "repository": row["repository"], "ts": norm_ts(row["timestamp"]),
+            "user_text": clean_message(row["user_message"]),
+            "assistant": previous["assistant_response"] if previous else None,
+        }
+
+
+def do_dashboard(now, run_id=None, turn_id=None, session_store=None):
     path = home_dir() / "ledger.db"
     if not path.is_file():
         raise DreamError("Dream ledger not found: %s. Run dream init first." % path)
@@ -1116,22 +1178,20 @@ def do_dashboard(now):
         ledger.row_factory = sqlite3.Row
         ledger.execute("PRAGMA query_only = ON")
         ledger.execute("BEGIN")
+        if run_id is not None:
+            return dashboard_run(ledger, run_id)
+        if turn_id is not None:
+            return dashboard_turn(ledger, turn_id, session_store)
         rules = {r["id"]: dict(rule_dict(r), corrections=[]) for r in list_rules(ledger, LIVE + ("retired",))}
-        for row in ledger.execute("SELECT rule_id, ts, session_id, user_text FROM corrections ORDER BY ts DESC, id DESC"):
+        for row in ledger.execute(
+            "SELECT rule_id, turn_id, ts, session_id, repository, wrong_behavior, right_behavior, user_text "
+            "FROM corrections ORDER BY ts DESC, id DESC"
+        ):
             rules[row["rule_id"]]["corrections"].append(dict(row))
-        event_columns = {row["name"] for row in ledger.execute("PRAGMA table_info(events)")}
-        actor = "actor" if "actor" in event_columns else "'nightly' AS actor"
-        events = [
-            dict(row) for row in ledger.execute(
-                "SELECT id, ts, rule_id, kind, detail, %s FROM events ORDER BY id DESC LIMIT 500" % actor
-            )
-        ]
-        for event in events:
-            if event["kind"] in ("edited", "strengthened", "merged", "unmerged", "run_summary"):
-                try:
-                    event["data"] = json.loads(event["detail"] or "{}")
-                except json.JSONDecodeError:
-                    event["data"] = {}
+        events = list(dashboard_events(ledger, limit="LIMIT 500"))
+        merged_rules = [dict(row) for row in ledger.execute(
+            "SELECT id, title, rule_text, merged_into FROM rules WHERE merged_into IS NOT NULL"
+        )]
         table_exists = ledger.execute(
             "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'merge_snapshots'"
         ).fetchone()
@@ -1181,12 +1241,13 @@ def do_dashboard(now):
         pending_render = json.loads(get_meta(ledger, "pending_render") or "null")
         overflow = json.loads(get_meta(ledger, "render_overflow") or "[]")
         last_run_row = ledger.execute(
-            "SELECT detail FROM events WHERE kind = 'run_summary' ORDER BY id DESC LIMIT 1"
+            "SELECT id, detail FROM events WHERE kind = 'run_summary' ORDER BY id DESC LIMIT 1"
         ).fetchone()
         last_run = None
         if last_run_row:
             try:
                 last_run = json.loads(last_run_row["detail"])
+                last_run["id"] = last_run_row["id"]
             except json.JSONDecodeError:
                 last_run = None
         cutoff = fmt_ts(parse_ts(now) - dt.timedelta(days=14))
@@ -1215,6 +1276,9 @@ def do_dashboard(now):
             "attention": attention,
             "queued_rules": queued_rules,
             "events": events,
+            "checks": list(dashboard_events(ledger, "kind IN ('healed', 'weak')")),
+            "correction_cutoff": cutoff,
+            "merged_rules": merged_rules,
             "merges": merges,
             "render_overflow": overflow,
             "pending_render": pending_render,
@@ -1477,7 +1541,10 @@ def build_parser():
     p.add_argument("--note", action="append", default=[])
 
     sub.add_parser("status", parents=[common], help="Show ledger counts.")
-    sub.add_parser("dashboard", parents=[common], help="Read dashboard rules, events, and self-healing results.")
+    p = sub.add_parser("dashboard", parents=[common], help="Read dashboard rules, events, and self-healing results.")
+    detail = p.add_mutually_exclusive_group()
+    detail.add_argument("--run-id", type=int, help="Show the evidence for one nightly report.")
+    detail.add_argument("--turn-id", type=int, help="Show a judged message and the preceding reply.")
     return parser
 
 
@@ -1486,7 +1553,7 @@ def run(args) -> int:
     session_store = getattr(args, "session_store", None)
     command = args.command
     if command == "dashboard":
-        emit(do_dashboard(now))
+        emit(do_dashboard(now, args.run_id, args.turn_id, session_store))
         return 0
     ledger = open_ledger()
     try:

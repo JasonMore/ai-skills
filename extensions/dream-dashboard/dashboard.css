@@ -38,8 +38,8 @@ section, footer { min-width: 0; }
 #needs, #health, #handled, #all-rules { padding-top: 12px; border-top: 1px solid var(--border); }
 #health { padding: 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--soft); }
 .health-values { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 14px 0; }
-.health-values div { display: flex; flex-direction: column; min-width: 0; }
-.health-values strong { font-size: 1.25em; font-variant-numeric: tabular-nums; }
+.health-values button { display: flex; flex-direction: column; align-items: start; border: 0; padding: 0; background: transparent; font-weight: normal; }
+.health-values strong { font-size: 1.25em; color: var(--accent); font-variant-numeric: tabular-nums; text-decoration: underline; text-underline-offset: 3px; }
 .health-values span { color: var(--muted); font-size: .82em; }
 .status-counts { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0; }
 .status-counts li { padding: 3px 8px; border: 1px solid var(--border); border-radius: 1em; font-size: .86em; }
@@ -57,6 +57,30 @@ input { flex: 1 1 160px; }
 button, summary, select { cursor: pointer; }
 button { font-weight: var(--font-weight-semibold, 600); transition: background-color 180ms ease-out; }
 button:hover, summary:hover { background: var(--soft); }
+.drill, a {
+    border: 0;
+    padding: 0;
+    background: transparent;
+    color: var(--accent);
+    font: inherit;
+    text-align: left;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    overflow-wrap: anywhere;
+    max-width: 100%;
+}
+.drill:hover, a:hover, .health-values button:hover strong { text-decoration-thickness: 2px; }
+.status-counts .drill { color: inherit; }
+#detail nav { display: flex; gap: 8px; margin-bottom: 20px; }
+#evidence h1 { margin-bottom: 12px; }
+#evidence > p + p, #run-summary p + p { margin-top: 6px; }
+#evidence .entries { list-style: none; padding: 0; margin-top: 14px; }
+#evidence .entries > li { padding: 10px 0; border-top: 1px solid var(--border); }
+#evidence .entries .muted { display: block; }
+#evidence .body { padding: 0; }
+.run-counts { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-bottom: 10px; }
+.event-content .drill, .event-content a { font-weight: 500; }
+.event-content .excerpt { margin-top: 4px; color: var(--muted); }
 button:disabled { cursor: wait; opacity: .65; }
 :focus-visible { outline: 2px solid var(--color-focus-outline, var(--accent)); outline-offset: 2px; }
 .primary { color: var(--bg); background: var(--fg); border-color: var(--fg); }
@@ -101,6 +125,7 @@ button:disabled { cursor: wait; opacity: .65; }
     border-top: 1px solid var(--border);
 }
 .event time { padding-top: 2px; font-variant-numeric: tabular-nums; }
+.event time .drill, .corrections time .drill { color: inherit; text-decoration-style: dotted; }
 .event-content p + p { margin-top: 7px; }
 .event-content .actions { margin-top: 8px; }
 .event-compare { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 8px; }
@@ -163,9 +188,9 @@ code { color: var(--muted); font: .84em var(--font-mono, monospace); user-select
     color: var(--accent);
     font-size: .72em;
 }
-.timeline-dot { position: absolute; bottom: -4px; width: 7px; height: 7px; border-radius: 50%; background: var(--muted); transform: translateX(-50%); }
-.timeline-dot.after-live { background: var(--danger); }
-.timeline-dot.live-point { background: var(--good); }
+.timeline-dot { position: absolute; bottom: -12px; width: 24px; height: 24px; padding: 0; border: 0; background: transparent; transform: translateX(-50%); }
+.timeline-dot::before { content: ""; display: block; width: 8px; height: 8px; border-radius: 50%; margin: auto; background: var(--good); }
+.timeline-dot.after-live::before { background: var(--danger); }
 .timeline-note { margin-top: 4px; color: var(--muted); font-size: .82em; }
 dialog { color: inherit; background: var(--bg); border: 1px solid var(--border); border-radius: 12px; width: min(460px, 94%); }
 dialog::backdrop { background: rgb(0 0 0 / 40%); }

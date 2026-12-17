@@ -62,6 +62,10 @@ The clock restarts at the next `activate`. `weak_count` keeps its value.
 rules because their corrections now belong to the rule they joined. The
 dashboard command also returns recent events, merge history, pending pushes,
 cap overflow, the last run summary, and the decision queue. It is read only.
+`dashboard --run-id N` reads the nightly events between two report IDs. It
+omits the pair list if the judgment times do not match the report counts or
+correction IDs. `dashboard --turn-id N` reads the original exchange only
+for a judged turn with a matching session ID and turn index.
 
 `merge` stores the source rule and moved correction ids before it changes
 them. `unmerge --merge-id N` restores them. Undo later merges first. The

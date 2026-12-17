@@ -65,7 +65,10 @@ and reload extensions.
 
 The dashboard reads the local ledger. It does not collect turns from other
 machines. It shows decisions first, then Dream's work, measures, and all rules.
-Select a rule to see its corrections and timeline. Choose:
+Select a count to see its records. Select a rule number for its instructions,
+corrections, and timeline. Select a turn number to read the previous Copilot
+reply and your message. A dotfiles link opens the commit on GitHub. Select
+**Back** to return to the same position. Choose:
 
 - **Promote** to skip the repeat threshold. A user rule goes into the queue
   for the next nightly dotfiles update. A repository proposal can be marked

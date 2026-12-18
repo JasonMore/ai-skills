@@ -1,6 +1,6 @@
 # AI Skills
 
-Personal AI agent skills. This repository is the source of truth for skills installed in `~/.copilot/skills/`.
+Personal AI agent skills. This repository is the source of truth for the personal skills it installs in `~/.copilot/skills/`.
 
 ## Install
 
@@ -16,7 +16,7 @@ source stay unchanged.
 To install only selected skills:
 
 ```bash
-./install principles tdd
+./install aidr create-pr
 ```
 
 On a laptop, `./install dream` also links `extensions/dream-dashboard/` into
@@ -25,9 +25,11 @@ On a laptop, `./install dream` also links `extensions/dream-dashboard/` into
 canvas in Codespaces.
 
 Run the installer from a permanent checkout. Links point to that checkout, so
-do not install from a temporary worktree. The imported agent skills use a
-permanent checkout at `~/.local/share/ai-skills`. See
-[upstream sources and limits](UPSTREAM.md).
+do not install from a temporary worktree.
+
+Keep upstream skills in a separate installation. Install them from their
+original sources, not in this repository. The installer leaves those links
+unchanged.
 
 Meeting Notes is maintained in `JasonMore/work_notes` under
 `.github/skills/meeting-notes-skill/`. Run that skill's `install` script to keep

@@ -21,7 +21,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 MARKER = "[dream-run]"
-READY_MIN_REPEATS = 3
+READY_MIN_REPEATS = 2
 READY_MIN_SESSIONS = 2
 HEAL_DAYS = 14
 MAX_TITLE = 80

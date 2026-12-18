@@ -421,24 +421,27 @@ class StatusFlowTest(DreamTestCase):
         self.record([{"turn_id": ids[1], "is_correction": True, "rule_id": 1}])
         self.cli("commit-watermark", "--id", str(ids[1]))
 
-    def test_candidate_becomes_ready_after_three_corrections_in_two_sessions(self):
+    def test_candidate_becomes_ready_after_two_corrections_in_two_sessions(self):
         a = self.add_correction_session("s1", "2026-12-01 09:00:00", "2026-12-01T10:00:00Z", "2026-12-01T10:05:00Z")
         b = self.add_correction_session("s2", "2026-12-02 09:00:00", "2026-12-02T10:00:00Z", "2026-12-02T10:05:00Z")
         self.cli("init")
-        self.record([
-            {"turn_id": a[1], "is_correction": True, "new_rule": NEW_RULE},
-            {"turn_id": b[1], "is_correction": True, "rule_key": "spaces"},
-        ])
+        self.record([{"turn_id": a[1], "is_correction": True, "new_rule": NEW_RULE}])
         _, lines, _ = self.cli("score")
         self.assertEqual(lines[0]["changes"], [])
         self.assertEqual(self.rule()["status"], "candidate")
-        third = self.add_turn("s2", 5, CORRECTION, "x", "2026-12-02T11:00:00Z")
-        self.record([{"turn_id": third, "is_correction": True, "rule_id": 1}])
+        self.record([{"turn_id": b[1], "is_correction": True, "rule_id": 1}])
         _, lines, _ = self.cli("--now", "2026-12-04T00:00:00Z", "score")
         self.assertEqual([(c["from"], c["to"]) for c in lines[0]["changes"]], [("candidate", "ready")])
         _, lines, _ = self.cli("score")
         self.assertEqual(lines[0]["changes"], [])
         self.assertEqual(self.events("ready"), 1)
+
+    def test_two_corrections_in_one_session_stay_candidate(self):
+        rule_id = self.add_rule(1)
+        second = self.add_turn("rule1", 2, CORRECTION, "Fixed.", "2026-12-02T11:00:00Z")
+        self.record([{"turn_id": second, "is_correction": True, "rule_id": rule_id}])
+        self.cli("score")
+        self.assertEqual(self.rule(rule_id)["status"], "candidate")
 
     def test_full_cycle_ready_active_weak_strengthened_healed_and_regressed(self):
         self.seed_ready_rule()

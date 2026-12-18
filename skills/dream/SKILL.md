@@ -13,7 +13,8 @@ description: >
 
 Dream learns from corrections. A correction is a time the user told the agent
 that it was wrong. The ledger keeps each correction and links it to a rule.
-When a rule repeats, dream marks it ready. The user must promote user rules.
+Dream marks a rule ready for review when the same correction occurs in 2
+different sessions. The user must promote user rules.
 Dream checks if a live rule prevents the correction. If it does not, the rule
 heals. If it fails once, dream writes a stronger rule. If it fails twice, the
 user must review it.

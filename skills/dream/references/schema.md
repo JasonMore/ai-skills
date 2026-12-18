@@ -38,7 +38,7 @@ in the middle loses nothing and counts nothing twice.
 
 | Status | Meaning | Next |
 |---|---|---|
-| `candidate` | New. Not enough repeats. | `ready` when `score` sees 3 or more corrections in 2 or more sessions. |
+| `candidate` | New. Not enough repeats. | `ready` when `score` sees at least 2 corrections in at least 2 different sessions. |
 | `ready` | Repeats. Not in effect. | The user promotes a user rule in the dashboard. Nightly promotes repository rules as proposals. |
 | `queued` | Chosen for the instructions file. Not in effect until pushed. | `activate` after the push |
 | `proposed` | Repository rule written in the report. Not in effect. | `promote --via manual` after the user applies it |

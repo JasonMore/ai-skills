@@ -44,18 +44,15 @@ for skill_dir in "${skill_dirs[@]}"; do
 	fi
 done
 
-# Remove links into the retired imported-skills directory. Keep directories,
-# files, and links to other locations.
-for link in "${TARGET_DIR}"/*; do
-	[[ -L "${link}" ]] || continue
-	destination="$(readlink "${link}")"
-	if [[ "${destination}" == "${RETIRED_DIR}" || "${destination}" == "${RETIRED_DIR}/"* ]]; then
-		rm "${link}"
-		echo "[ai-skills] Removed retired link ${link##*/}"
-	fi
-done
+is_retired_link() {
+	[[ -L "$1" ]] || return 1
+	local destination
+	destination="$(readlink "$1")"
+	[[ "${destination}" == "${RETIRED_DIR}" || "${destination}" == "${RETIRED_DIR}/"* ]]
+}
 
-# Check every target before creating links. Never replace another installation.
+# Check every target before changing any link. Never replace another
+# installation. A link into the retired imported-skills directory is replaceable.
 for i in "${!sources[@]}"; do
 	target="${targets[i]}"
 	if [[ ! -d "${sources[i]}" ]]; then
@@ -65,9 +62,21 @@ for i in "${!sources[@]}"; do
 	if [[ -L "${target}" && "$(readlink "${target}")" == "${sources[i]}" ]]; then
 		continue
 	fi
+	if is_retired_link "${target}"; then
+		continue
+	fi
 	if [[ -e "${target}" || -L "${target}" ]]; then
 		echo "[ai-skills] Conflict: ${target}; left unchanged. Select only missing skills." >&2
 		exit 1
+	fi
+done
+
+# Remove retired links that no skill in this repository replaces. Keep a
+# retired link for a skill in this repository until an install selects it.
+for link in "${TARGET_DIR}"/*; do
+	if is_retired_link "${link}" && [[ ! -d "${SOURCE_DIR}/${link##*/}" ]]; then
+		rm "${link}"
+		echo "[ai-skills] Removed retired link ${link##*/}"
 	fi
 done
 
@@ -76,6 +85,10 @@ for i in "${!sources[@]}"; do
 	if [[ -L "${target}" && "$(readlink "${target}")" == "${sources[i]}" ]]; then
 		echo "[ai-skills] Already linked ${target##*/}"
 		continue
+	fi
+	if is_retired_link "${target}"; then
+		rm "${target}"
+		echo "[ai-skills] Removed retired link ${target##*/}"
 	fi
 	mkdir -p "$(dirname "${target}")"
 	ln -s "${sources[i]}" "${target}"

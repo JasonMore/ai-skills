@@ -13,9 +13,11 @@ It checks all targets first. If a target is a directory, file, or link to a
 different location, it stops without replacing it. Existing links to the same
 source stay unchanged.
 
-Each run also removes old links in `~/.copilot/skills/` that point into the
-retired imported-skills directory in `~/.local/share/`. It removes only those
-symbolic links. It does not remove directories, files, or other links.
+The installer can replace an old link into the retired imported-skills
+directory in `~/.local/share/`. After all checks pass, it removes each such link
+in `~/.copilot/skills/` that no skill in this repository replaces. It keeps such
+a link for a skill in this repository until you install that skill. It does not
+remove directories, files, or other links.
 
 To install only selected skills:
 

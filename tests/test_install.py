@@ -87,15 +87,46 @@ class InstallTests(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0)
             self.assertFalse((self.target / "alpha").exists())
 
-    def test_removes_only_links_into_retired_import(self):
+    def link_retired(self, *names):
         (self.repo / "skills" / "skill-creator").mkdir()
-        share = self.home / ".local" / "share"
-        retired = share / "ai-skills-upstream" / "skills"
-        for name in ("old", "skill-creator"):
+        retired = self.home / ".local" / "share" / "ai-skills-upstream" / "skills"
+        for name in names:
             (retired / name).mkdir(parents=True)
             (self.target / name).symlink_to(retired / name)
+        return retired
+
+    def test_conflict_keeps_retired_links(self):
+        retired = self.link_retired("old", "skill-creator")
+        (self.target / "beta").mkdir()
+
+        result = self.run_install()
+
+        self.assertIn("Conflict:", result.stderr)
+        for name in ("old", "skill-creator"):
+            self.assertEqual((self.target / name).readlink(), retired / name)
+        self.assertFalse((self.target / "alpha").exists())
+
+    def test_subset_install_keeps_retired_link_of_unselected_skill(self):
+        retired = self.link_retired("old", "skill-creator")
+
+        result = self.run_install("alpha")
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(os.path.lexists(self.target / "old"))
+        self.assertEqual(
+            (self.target / "skill-creator").readlink(), retired / "skill-creator"
+        )
+        result = self.run_install("skill-creator")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(
+            (self.target / "skill-creator").readlink(),
+            self.repo / "skills" / "skill-creator",
+        )
+
+    def test_full_install_removes_only_links_into_retired_import(self):
+        retired = self.link_retired("old", "skill-creator")
         (self.target / "broken").symlink_to(retired / "missing")
-        neighbor = share / "ai-skills-upstream-other"
+        neighbor = self.home / ".local" / "share" / "ai-skills-upstream-other"
         neighbor.mkdir()
         (self.target / "neighbor").symlink_to(neighbor)
         (self.target / "real").mkdir()

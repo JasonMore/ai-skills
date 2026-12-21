@@ -13,10 +13,14 @@ It checks all targets first. If a target is a directory, file, or link to a
 different location, it stops without replacing it. Existing links to the same
 source stay unchanged.
 
+Each run also removes old links in `~/.copilot/skills/` that point into the
+retired imported-skills directory in `~/.local/share/`. It removes only those
+symbolic links. It does not remove directories, files, or other links.
+
 To install only selected skills:
 
 ```bash
-./install principles tdd
+./install aidr create-pr
 ```
 
 On a laptop, `./install dream` also links `extensions/dream-dashboard/` into
@@ -25,9 +29,7 @@ On a laptop, `./install dream` also links `extensions/dream-dashboard/` into
 canvas in Codespaces.
 
 Run the installer from a permanent checkout. Links point to that checkout, so
-do not install from a temporary worktree. The imported agent skills use a
-permanent checkout at `~/.local/share/ai-skills`. See
-[upstream sources and limits](UPSTREAM.md).
+do not install from a temporary worktree.
 
 Meeting Notes is maintained in `JasonMore/work_notes` under
 `.github/skills/meeting-notes-skill/`. Run that skill's `install` script to keep

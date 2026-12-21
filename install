@@ -5,6 +5,7 @@ set -euo pipefail
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SOURCE_DIR="${REPO_DIR}/skills"
 TARGET_DIR="${HOME}/.copilot/skills"
+RETIRED_DIR="${HOME}/.local/share/ai-skills-upstream"
 
 if [[ ! -d "${SOURCE_DIR}" ]]; then
 	echo "[ai-skills] Missing source directory: ${SOURCE_DIR}" >&2
@@ -40,6 +41,17 @@ for skill_dir in "${skill_dirs[@]}"; do
 	if [[ "${skill_name}" == "dream" && -z "${CODESPACES:-}" ]]; then
 		sources+=("${REPO_DIR}/extensions/dream-dashboard")
 		targets+=("${HOME}/.copilot/extensions/dream-dashboard")
+	fi
+done
+
+# Remove links into the retired imported-skills directory. Keep directories,
+# files, and links to other locations.
+for link in "${TARGET_DIR}"/*; do
+	[[ -L "${link}" ]] || continue
+	destination="$(readlink "${link}")"
+	if [[ "${destination}" == "${RETIRED_DIR}" || "${destination}" == "${RETIRED_DIR}/"* ]]; then
+		rm "${link}"
+		echo "[ai-skills] Removed retired link ${link##*/}"
 	fi
 done
 

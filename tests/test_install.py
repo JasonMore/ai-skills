@@ -87,6 +87,32 @@ class InstallTests(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0)
             self.assertFalse((self.target / "alpha").exists())
 
+    def test_removes_only_links_into_retired_import(self):
+        (self.repo / "skills" / "skill-creator").mkdir()
+        share = self.home / ".local" / "share"
+        retired = share / "ai-skills-upstream" / "skills"
+        for name in ("old", "skill-creator"):
+            (retired / name).mkdir(parents=True)
+            (self.target / name).symlink_to(retired / name)
+        (self.target / "broken").symlink_to(retired / "missing")
+        neighbor = share / "ai-skills-upstream-other"
+        neighbor.mkdir()
+        (self.target / "neighbor").symlink_to(neighbor)
+        (self.target / "real").mkdir()
+
+        result = self.run_install()
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for name in ("old", "broken"):
+            self.assertFalse(os.path.lexists(self.target / name))
+        self.assertEqual(
+            (self.target / "skill-creator").readlink(),
+            self.repo / "skills" / "skill-creator",
+        )
+        self.assertEqual((self.target / "neighbor").readlink(), neighbor)
+        self.assertTrue((self.target / "real").is_dir())
+        self.assertTrue((retired / "old").is_dir())
+
     def test_default_install_and_codespaces_skip(self):
         self.env["CODESPACES"] = "true"
         result = self.run_install()
